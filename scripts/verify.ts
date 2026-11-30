@@ -1,174 +1,172 @@
 /**
- * Numerical verification of the kernel against closed-form solutions.
- * Run with: bun scripts/verify.ts
+ * Deterministic checks for the parts of ModelForge that do not need a network.
+ * Run with: npm run verify   (or: npx tsx scripts/verify.ts)
  */
-import { solidVolume, csgSubtract, polysBounds } from '../src/core/csg';
-import { boxPolys, cylinderPolys } from '../src/core/primitives';
-import { Doc, MATERIALS, defaultDoc, evaluateAssembly, Feature, Part } from '../src/core/model';
-import { buildMesh } from '../src/core/mesher';
-import { solveStructural } from '../src/core/fea';
-import { solveThermal } from '../src/core/thermal';
-import { solveFluid } from '../src/core/fluid';
-import { makeDrawing } from '../src/core/drawing';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extractParameters, hasParameters, updateParameter } from '../src/lib/parameters';
+import { buildGenerateMessages, buildImageMessages } from '../server/lib/prompts';
+import { isValidImageDataUrl, sanitizeScad } from '../server/lib/validate';
+import { normalizeGenerated } from '../server/lib/ai';
 
-declare const process: { exit(code: number): void };
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 let failures = 0;
-function check(name: string, ok: boolean, detail: string): void {
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  —  ${detail}`);
-  if (!ok) failures++;
+let checks = 0;
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
 }
 
-/* ---------- 1. CSG volumes ---------- */
-const box = boxPolys(20, 20, 20);
-const cyl = cylinderPolys(5, 40, 48);
-const vBox = solidVolume(box);
-const cut = csgSubtract(box, cyl);
-const vCut = solidVolume(cut);
-const expectCut = 8000 - Math.PI * 25 * 20;
-check('CSG box volume', Math.abs(vBox - 8000) / 8000 < 0.01, `${vBox.toFixed(1)} vs 8000`);
-check('CSG subtract volume', Math.abs(vCut - expectCut) / expectCut < 0.02, `${vCut.toFixed(1)} vs ${expectCut.toFixed(1)}`);
-check('CSG inputs untouched', Math.abs(solidVolume(box) - 8000) < 1, `${solidVolume(box).toFixed(1)} after the cut`);
-const bb = polysBounds(cut)!;
-check('CSG bounds', Math.abs(bb.min[0] + 10) < 1e-6 && Math.abs(bb.max[2] - 10) < 1e-6, `x ${bb.min[0]}..${bb.max[0]}`);
-
-/* ---------- 2. mesh generation ---------- */
-const demo = defaultDoc();
-const demoAsm = evaluateAssembly(demo);
-const demoMesh = buildMesh(demo, demoAsm, 28);
-check('voxel mesh', demoMesh.elemCount > 500, `${demoMesh.elemCount} elements, h=${demoMesh.h.toFixed(2)} mm`);
-check(
-  'per-part element assignment',
-  new Set(Array.from(demoMesh.elemPart)).size === 2,
-  `parts present: ${new Set(Array.from(demoMesh.elemPart)).size}`,
-);
-
-/* ---------- 3. bar under axial load ---------- */
-function beamDoc(): Doc {
-  const feature: Feature = {
-    id: 'b1', name: 'Beam', kind: 'box', op: 'base',
-    params: { w: 100, h: 10, d: 10 }, position: [0, 0, 0], rotation: [0, 0, 0],
-  };
-  const part: Part = {
-    id: 'beam', name: 'Beam', color: '#888', materialId: 'steel',
-    position: [0, 0, 0], rotation: [0, 0, 0], features: [feature],
-  };
-  return { name: 'beam', parts: [part], contacts: [], materials: MATERIALS };
-}
-const bdoc = beamDoc();
-const bAsm = evaluateAssembly(bdoc);
-const bMesh = buildMesh(bdoc, bAsm, 30);
-const fixedFace = [{ id: 'c', part: 'beam', axis: 0 as const, side: 'min' as const }];
-
-const axial = solveStructural(bdoc, bMesh, {
-  constraints: fixedFace,
-  forces: [{ id: 'f', part: 'beam', axis: 0, side: 'max', force: 100 }],
-  gravity: false,
-});
-const axialAnalytic = (100 * 100) / (100 * 210000);
-check(
-  'axial bar extension',
-  Math.abs(axial.maxDisp - axialAnalytic) / axialAnalytic < 0.15,
-  `${axial.maxDisp.toExponential(3)} mm vs FL/AE ${axialAnalytic.toExponential(3)} mm`,
-);
-check(
-  'global equilibrium',
-  Math.abs(Math.abs(axial.reaction[0]) - 100) / 100 < 0.01,
-  `reaction ${axial.reaction[0].toFixed(2)} N vs 100 N applied`,
-);
-// the reported peak sits on the fully clamped face, where lateral straining is
-// prevented (Poisson boundary layer), so it exceeds the nominal F/A value
-check(
-  'axial stress',
-  axial.maxStress > 0.95 && axial.maxStress < 1.8,
-  `${axial.maxStress.toFixed(3)} MPa vs nominal F/A = 1.0 MPa (peak at the clamped face)`,
-);
-
-/* ---------- 4. cantilever with distributed load ---------- */
-const udl = solveStructural(bdoc, bMesh, {
-  constraints: fixedFace,
-  // -Z over the whole top face => uniformly distributed load, total 100 N
-  forces: [{ id: 'f', part: 'beam', axis: 2, side: 'max', force: 100 }],
-  gravity: false,
-});
-const P = Math.abs(udl.reaction[2]);
-const I = (10 * 10 ** 3) / 12;
-const udlExpected = (P * 100 ** 3) / (8 * 210000 * I);
-check(
-  'cantilever UDL deflection',
-  Math.abs(udl.maxDisp - udlExpected) / udlExpected < 0.2,
-  `${udl.maxDisp.toFixed(4)} mm vs qL^4/8EI ${udlExpected.toFixed(4)} mm (P=${P.toFixed(1)} N)`,
-);
-check(
-  'cantilever bending stress',
-  udl.maxStress > 10 && udl.maxStress < 45,
-  `${udl.maxStress.toFixed(1)} MPa (beam theory at the root ≈ ${((P * 100 * 5) / (2 * I)).toFixed(0)} MPa)`,
-);
-
-/* ---------- 5. steady conduction ---------- */
-const tRes = solveThermal(bdoc, bMesh, {
-  temps: [
-    { id: 'a', part: 'beam', axis: 0, side: 'min', value: 100 },
-    { id: 'b', part: 'beam', axis: 0, side: 'max', value: 0 },
-  ],
-  convection: [],
-  flux: [],
-  generation: 0,
-});
-check('thermal min/max', Math.abs(tRes.maxT - 100) < 1 && Math.abs(tRes.minT) < 1, `${tRes.minT.toFixed(2)} … ${tRes.maxT.toFixed(2)} °C`);
-let midSum = 0;
-let midN = 0;
-for (let i = 0; i < tRes.positions.length / 3; i++) {
-  if (Math.abs(tRes.positions[i * 3]) < bMesh.h * 0.51) {
-    midSum += tRes.temp[i];
-    midN++;
+function test(name: string, fn: () => void): void {
+  checks += 1;
+  try {
+    fn();
+    console.log(`PASS  ${name}`);
+  } catch (error) {
+    failures += 1;
+    console.log(`FAIL  ${name}\n      ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-const midT = midSum / Math.max(midN, 1);
-check('thermal linear profile', midN > 0 && Math.abs(midT - 50) < 5, `mid-plane ${midT.toFixed(1)} °C vs 50 °C analytic (${midN} nodes)`);
 
-/* ---------- 6. convection boundary ---------- */
-const tConv = solveThermal(bdoc, bMesh, {
-  temps: [{ id: 'a', part: 'beam', axis: 0, side: 'min', value: 100 }],
-  convection: [{ id: 'v', part: 'beam', axis: 0, side: 'max', h: 10, Tinf: 0 }],
-  flux: [],
-  generation: 0,
+function expectThrows(fn: () => unknown, pattern?: RegExp): void {
+  try {
+    fn();
+  } catch (error) {
+    if (pattern && !pattern.test(error instanceof Error ? error.message : String(error))) {
+      throw new Error(`threw the wrong error: ${String(error)}`);
+    }
+    return;
+  }
+  throw new Error('expected a failure but none was thrown');
+}
+
+const sample = `// Container
+diameter = 80;   // Outer diameter [40:1:160]
+height = 100;    // Height [40:1:220]
+wall = 3;        // Wall [1.2:0.2:8]
+$fn = 96;
+
+difference() {
+  cylinder(d = diameter, h = height);
+  cylinder(d = diameter - 2 * wall, h = height);
+}
+`;
+
+test('extracts top-level numeric parameters', () => {
+  const params = extractParameters(sample);
+  assert(params.length === 3, `expected 3 parameters, got ${params.length}`);
+  assert(
+    params.map((param) => param.name).join(',') === 'diameter,height,wall',
+    'parameter order or names are wrong',
+  );
+  assert(params[0].value === 80, 'diameter value is wrong');
+  assert(params[0].min === 40 && params[0].max === 160 && params[0].step === 1, 'customizer hint was not parsed');
+  assert(params[0].label === 'Outer Diameter', `unexpected label: ${params[0].label}`);
+  assert(params[0].unit === 'mm', 'diameter should be millimetres');
 });
-// k(100-T)/L = h T  ->  T = 45/10.45
-const expectConv = 45 / 10.45;
-check(
-  'convection boundary temperature',
-  Math.abs(tConv.minT - expectConv) / expectConv < 0.3,
-  `${tConv.minT.toFixed(2)} °C vs 1D fin ${expectConv.toFixed(2)} °C`,
-);
 
-/* ---------- 7. lattice-Boltzmann flow ---------- */
-const fluid = solveFluid(demo, demoAsm, { gridX: 90, inlet: 0.075, steps: 900, sliceAxis: 'y' });
-check(
-  'LBM flow field',
-  fluid.blocked > 50 && fluid.maxSpeed > 0.05 && Number.isFinite(fluid.maxSpeed) && fluid.maxSpeed < 0.5,
-  `${fluid.nx}x${fluid.ny}, blocked=${fluid.blocked}, maxSpeed=${fluid.maxSpeed.toFixed(3)}`,
-);
-
-/* ---------- 8. drawing sheet ---------- */
-const drawing = makeDrawing(demo);
-check(
-  'drawing sheet',
-  drawing.svg.startsWith('<svg') && (drawing.svg.match(/<path/g) ?? []).length > 10 && drawing.edgeCount > 20,
-  `${drawing.views} views, ${drawing.edgeCount} projected edges, scale ${drawing.scaleText}`,
-);
-
-/* ---------- 9. assembly bonded contact ---------- */
-const assemblyRes = solveStructural(demo, demoMesh, {
-  constraints: [{ id: 'c', part: 'part_bracket', axis: 2, side: 'min' }],
-  forces: [{ id: 'f', part: 'part_pin', axis: 2, side: 'max', force: 2000 }],
-  gravity: true,
+test('ignores $globals, comments and assignments inside braces', () => {
+  const code = `$fn = 64;\n// width = 5;\nmodule part() {\n  inner = 12;\n  cube(inner);\n}\nwidth = 22; // Width [5:1:50]\npart();\n`;
+  const params = extractParameters(code);
+  assert(params.length === 1 && params[0].name === 'width', `unexpected parameters: ${JSON.stringify(params.map((p) => p.name))}`);
 });
-check(
-  'load path through bonded contact',
-  Math.abs(Math.abs(assemblyRes.reaction[2]) - 2000) / 2000 < 0.05 && assemblyRes.maxDisp > 0,
-  `reaction ${assemblyRes.reaction[2].toFixed(1)} N, max disp ${assemblyRes.maxDisp.toFixed(4)} mm, ${assemblyRes.ms.toFixed(0)} ms`,
-);
 
-console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
+test('updateParameter rewrites one literal and keeps the comment', () => {
+  const params = extractParameters(sample);
+  const next = updateParameter(sample, params[0], 120);
+  assert(next.includes('diameter = 120;   // Outer diameter [40:1:160]'), 'assignment was not rewritten correctly');
+  assert(next.includes('height = 100;'), 'another parameter was modified');
+  assert(sample.includes('diameter = 80;'), 'the input source was mutated');
+});
+
+test('updateParameter falls back to a name lookup when lines shift', () => {
+  const params = extractParameters(sample);
+  const shifted = `// added a line\n\n${sample}`;
+  const next = updateParameter(shifted, params[1], 150);
+  assert(next.includes('height = 150;'), 'fallback rewrite failed');
+});
+
+test('detects models with no parameters', () => {
+  assert(hasParameters('cube([1,2,3]);') === false, 'plain geometry should have no parameters');
+});
+
+test('every bundled template exposes usable parameters', () => {
+  const dir = join(root, 'src/templates');
+  const files = readdirSync(dir).filter((file) => file.endsWith('.scad'));
+  assert(files.length >= 6, 'expected the bundled template set');
+  for (const file of files) {
+    const code = readFileSync(join(dir, file), 'utf8');
+    const params = extractParameters(code);
+    assert(params.length >= 5, `${file}: only ${params.length} parameters`);
+    for (const param of params) {
+      assert(param.min < param.max, `${file}.${param.name}: min ${param.min} >= max ${param.max}`);
+      assert(param.step > 0, `${file}.${param.name}: step must be positive`);
+      assert(
+        param.value >= param.min && param.value <= param.max,
+        `${file}.${param.name}: default ${param.value} outside [${param.min}, ${param.max}]`,
+      );
+    }
+  }
+});
+
+test('sanitizeScad accepts a real model and strips markdown fences', () => {
+  const { code } = sanitizeScad('```scad\ncube(10);\n```');
+  assert(code === 'cube(10);', `unexpected sanitized code: ${code}`);
+});
+
+test('sanitizeScad rejects file access and external libraries', () => {
+  expectThrows(() => sanitizeScad('import("x.stl");'), /rejected/);
+  expectThrows(() => sanitizeScad('use <MCAD/gears.scad>\ngear();'), /rejected/);
+  expectThrows(() => sanitizeScad('surface(file="a.png");'), /rejected/);
+  expectThrows(() => sanitizeScad('   '), /empty/i);
+  expectThrows(() => sanitizeScad('just text'), /geometry/);
+});
+
+test('generate prompt carries the rules and the request', () => {
+  const { system, user } = buildGenerateMessages('a 20 mm cube');
+  assert(system.includes('OpenSCAD') && system.includes('JSON'), 'system prompt is missing rules');
+  assert(user.includes('a 20 mm cube'), 'user prompt is missing the request');
+  assert(!user.includes('CURRENT OPENSCAD SOURCE'), 'new generation should not include source');
+});
+
+test('edit prompt includes the current source', () => {
+  const { user } = buildGenerateMessages('make it taller', 'cube(10);');
+  assert(user.includes('CURRENT OPENSCAD SOURCE') && user.includes('cube(10);'), 'edit prompt lost the source');
+});
+
+test('image prompt sends an image part', () => {
+  const { user } = buildImageMessages('data:image/png;base64,AAAA', 'a bracket');
+  assert(Array.isArray(user), 'image message content should be an array');
+  const parts = user as Array<{ type: string }>;
+  assert(parts.some((part) => part.type === 'image_url'), 'missing image_url part');
+  assert(parts.some((part) => part.type === 'text'), 'missing text part');
+});
+
+test('image data URLs are validated', () => {
+  assert(isValidImageDataUrl('data:image/png;base64,AAAA'), 'valid PNG data URL rejected');
+  assert(!isValidImageDataUrl('https://example.com/a.png'), 'remote URL should be rejected');
+  assert(!isValidImageDataUrl('data:text/html;base64,AAAA'), 'HTML data URL should be rejected');
+});
+
+test('AI results are normalized and sanitized', () => {
+  const result = normalizeGenerated({
+    name: '  Test bracket ',
+    summary: 'A bracket.',
+    code: 'cube([10, 20, 30]);',
+    notes: ['Assumes 3 mm wall', 42],
+  });
+  assert(result.name === 'Test bracket', 'name was not trimmed');
+  assert(result.code.includes('cube'), 'code was lost');
+  assert(result.notes.length === 1, 'non-string notes should be dropped');
+});
+
+test('AI results without code or with an error are rejected', () => {
+  expectThrows(() => normalizeGenerated({ error: 'not a solid object' }), /not be built/i);
+  expectThrows(() => normalizeGenerated({ name: 'x' }), /did not include/i);
+  expectThrows(() => normalizeGenerated('nope'), /not a JSON object/i);
+});
+
+console.log(failures === 0 ? `\nAll ${checks} checks passed.` : `\n${failures} of ${checks} checks failed.`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,0 +1,106 @@
+import type {
+  GenerateResult,
+  Project,
+  ProjectDetail,
+  ProjectSummary,
+  ServerHealth,
+} from '@/types';
+
+let accessToken: string | null = null;
+
+/** Set by the auth provider whenever the Supabase session changes. */
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code = 'error',
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(
+      'Cannot reach the ModelForge API. Is the server running on port 8787?',
+      0,
+      'network',
+    );
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const record = (payload ?? {}) as { error?: string; code?: string };
+    throw new ApiError(
+      record.error ?? `Request failed (${response.status}).`,
+      response.status,
+      record.code ?? 'error',
+    );
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  health: () => request<ServerHealth>('/health'),
+
+  generate: (prompt: string, currentCode?: string) =>
+    request<GenerateResult>('/ai/generate', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, currentCode }),
+    }),
+
+  analyzeImage: (imageDataUrl: string, prompt: string) =>
+    request<GenerateResult>('/ai/analyze-image', {
+      method: 'POST',
+      body: JSON.stringify({ imageDataUrl, prompt }),
+    }),
+
+  listProjects: () => request<ProjectSummary[]>('/projects'),
+
+  getProject: (id: string) => request<ProjectDetail>(`/projects/${id}`),
+
+  createProject: (input: {
+    name?: string;
+    prompt?: string;
+    description?: string;
+    code?: string;
+    thumbnail?: string | null;
+  }) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(input) }),
+
+  updateProject: (
+    id: string,
+    patch: {
+      name?: string;
+      prompt?: string;
+      description?: string;
+      code?: string;
+      thumbnail?: string | null;
+    },
+  ) => request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+  deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: 'DELETE' }),
+};

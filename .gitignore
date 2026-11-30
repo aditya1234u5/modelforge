@@ -19,3 +19,9 @@ dev.log
 # env
 .env
 .env.local
+
+# generated: OpenSCAD WASM binary (npm run postinstall copies it)
+public/openscad.wasm
+
+# local-mode project database
+data/

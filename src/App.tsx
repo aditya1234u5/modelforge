@@ -1,309 +1,646 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BoolOp, Doc, Feature, FeatureKind, Part, defaultDoc, evaluateAssembly, newFeature, uid } from './core/model';
-import { StudyState, defaultStudy } from './study';
-import { SimResult } from './types';
-import DrawingPanel from './ui/DrawingPanel';
-import FeatureEditor from './ui/FeatureEditor';
-import ResultsPanel from './ui/ResultsPanel';
-import StudyPanel from './ui/StudyPanel';
-import Tree from './ui/Tree';
-import Viewer3D from './ui/Viewer3D';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AuthDialog } from '@/components/auth/AuthDialog';
+import { ImageToCadDialog } from '@/components/image/ImageToCadDialog';
+import { Sidebar } from '@/components/layout/Sidebar';
+import { StatusBar } from '@/components/layout/StatusBar';
+import { Topbar } from '@/components/layout/Topbar';
+import { PromptDock } from '@/components/panels/PromptDock';
+import { RightPanel, type InspectorTab } from '@/components/panels/RightPanel';
+import { ProjectsDialog } from '@/components/projects/ProjectsDialog';
+import { TemplatesDialog } from '@/components/projects/TemplatesDialog';
+import { SettingsDialog } from '@/components/settings/SettingsDialog';
+import { ToastProvider, useToast } from '@/components/ui/toast';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { ViewportPanel } from '@/components/viewport/ViewportPanel';
+import { useCadCompiler } from '@/hooks/useCadCompiler';
+import { useProjectList } from '@/hooks/useProjectList';
+import { api } from '@/lib/api';
+import { AuthProvider, useAuth } from '@/lib/auth';
+import { downloadBytes, downloadText, safeFileName } from '@/lib/download';
+import { extractParameters, updateParameter } from '@/lib/parameters';
+import { TEMPLATES, type CadTemplate } from '@/lib/templates';
+import { captureViewport } from '@/lib/thumbnail';
+import { cn } from '@/lib/utils';
+import type {
+  CadParameter,
+  ExportFormat,
+  GenerateResult,
+  ModelMetrics,
+  ProjectVersion,
+  ViewSettings,
+} from '@/types';
 
-type Tab = 'study' | 'results' | 'drawing';
+const EXAMPLE_PROMPTS = [
+  'Create a cylindrical container with a screw-on lid, 80 mm diameter and 100 mm tall.',
+  'Create a mechanical gear with 24 teeth, a 10 mm bore and lightening holes.',
+  'Create a phone stand with an adjustable viewing angle and a cable slot.',
+  'Create a rectangular box with four mounting holes and a 3 mm wall.',
+];
 
-interface WorkerMsg {
-  id: number;
-  progress?: number;
-  message?: string;
-  result?: SimResult;
-  error?: string;
-}
+const DEFAULT_SETTINGS: ViewSettings = {
+  viewMode: 'perspective',
+  wireframe: false,
+  showGrid: true,
+  showAxes: true,
+  color: '#b9c6d4',
+  metalness: 0.25,
+  roughness: 0.45,
+  flatShading: false,
+  resetToken: 0,
+};
 
-const PALETTE = ['#7d8ea1', '#c9a227', '#6fae87', '#b06f9a', '#8f9ecb', '#c47c56'];
+const INITIAL_TEMPLATE = TEMPLATES.find((template) => template.id === 'mounting-box') ?? TEMPLATES[0];
 
-export default function App() {
-  const [doc, setDoc] = useState<Doc>(() => defaultDoc());
-  const [study, setStudy] = useState<StudyState>(() => defaultStudy());
-  const [selected, setSelected] = useState<{ partId: string | null; featureId: string | null }>({
-    partId: 'part_bracket',
-    featureId: 'f2',
-  });
-  const [tab, setTab] = useState<Tab>('study');
-  const [result, setResult] = useState<SimResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [status, setStatus] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<'model' | 'result'>('model');
-  const [deform, setDeform] = useState(40);
-  const [showEdges, setShowEdges] = useState(true);
-  const workerRef = useRef<Worker | null>(null);
-  const reqRef = useRef(0);
+function Workspace() {
+  const auth = useAuth();
+  const { toast } = useToast();
+  const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjectList(
+    auth.user?.id,
+  );
+  const { state: compiler, compile, reset: resetCompiler } = useCadCompiler();
 
-  const asm = useMemo(() => evaluateAssembly(doc), [doc]);
-  const bounds = asm.bounds;
-  const size = bounds
-    ? [bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]]
-    : [0, 0, 0];
+  const [code, setCode] = useState(INITIAL_TEMPLATE.code);
+  const [prompt, setPrompt] = useState(INITIAL_TEMPLATE.prompt);
+  const [modelName, setModelName] = useState(INITIAL_TEMPLATE.name);
+  const [summary, setSummary] = useState(INITIAL_TEMPLATE.description);
+  const [projectName, setProjectName] = useState(INITIAL_TEMPLATE.name);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [saved, setSaved] = useState({ name: INITIAL_TEMPLATE.name, code: INITIAL_TEMPLATE.code });
+  const [interacted, setInteracted] = useState(false);
+  const [versions, setVersions] = useState<ProjectVersion[]>([]);
+
+  const [settings, setSettings] = useState<ViewSettings>(DEFAULT_SETTINGS);
+  const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
+  const [tab, setTab] = useState<InspectorTab>('parameters');
+
+  const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [imageOpen, setImageOpen] = useState(false);
+
+  const codeRef = useRef(code);
+  const lastCompiled = useRef('');
 
   useEffect(() => {
-    const worker = new Worker(new URL('./simWorker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (ev: MessageEvent<WorkerMsg>) => {
-      const msg = ev.data;
-      if (msg.id !== reqRef.current) return;
-      if (typeof msg.progress === 'number') {
-        setProgress(msg.progress);
-        setStatus(msg.message ?? '');
-      }
-      if (msg.result) {
-        setResult(msg.result);
-        setRunning(false);
-        setProgress(100);
-        setStatus('');
-        setTab('results');
-        setMode(msg.result.kind === 'fluid' ? 'model' : 'result');
-      }
-      if (msg.error) {
-        setError(msg.error);
-        setRunning(false);
-        setStatus('');
-      }
-    };
-    worker.onerror = (e: ErrorEvent) => {
-      setError(e.message || 'The solver worker crashed.');
-      setRunning(false);
-    };
-    workerRef.current = worker;
-    return () => worker.terminate();
+    codeRef.current = code;
+  }, [code]);
+
+  const parameters = useMemo(() => extractParameters(code), [code]);
+  const dirty = projectId === null || code !== saved.code || projectName !== saved.name;
+  const unsaved = Boolean(code.trim()) && dirty;
+  const status: 'new' | 'saved' | 'dirty' = projectId === null ? 'new' : dirty ? 'dirty' : 'saved';
+
+  /* ------------------------------------------------------------ compiling */
+
+  const runCode = useCallback(
+    (value?: string) => {
+      const next = value ?? codeRef.current;
+      if (!next.trim()) return;
+      lastCompiled.current = next;
+      void compile(next);
+    },
+    [compile],
+  );
+
+  useEffect(() => {
+    if (!code.trim()) {
+      lastCompiled.current = '';
+      resetCompiler();
+      return;
+    }
+    if (lastCompiled.current === code) return;
+    const timer = window.setTimeout(() => {
+      lastCompiled.current = code;
+      void compile(code);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [code, compile, resetCompiler]);
+
+  const handleMetrics = useCallback((next: ModelMetrics | null) => {
+    setMetrics(next);
   }, []);
 
-  const patchFeature = (partId: string, featureId: string, patch: Partial<Feature>): void => {
-    setDoc((d) => ({
-      ...d,
-      parts: d.parts.map((p) =>
-        p.id !== partId
-          ? p
-          : { ...p, features: p.features.map((f) => (f.id === featureId ? { ...f, ...patch } : f)) },
-      ),
-    }));
-  };
+  const handleSettingsChange = useCallback((patch: Partial<ViewSettings>) => {
+    setSettings((current) => ({ ...current, ...patch }));
+  }, []);
 
-  const patchPart = (partId: string, patch: Partial<Part>): void => {
-    setDoc((d) => ({ ...d, parts: d.parts.map((p) => (p.id === partId ? { ...p, ...patch } : p)) }));
-  };
+  const handleParameterChange = useCallback((parameter: CadParameter, value: number) => {
+    setCode((current) => updateParameter(current, parameter, value));
+  }, []);
 
-  const addFeature = (partId: string, kind: FeatureKind, op: BoolOp): void => {
-    const feature = newFeature(kind, op);
-    setDoc((d) => ({
-      ...d,
-      parts: d.parts.map((p) => (p.id === partId ? { ...p, features: [...p.features, feature] } : p)),
-    }));
-    setSelected({ partId, featureId: feature.id });
-  };
+  /* ------------------------------------------------------------ projects */
 
-  const removeFeature = (partId: string, featureId: string): void => {
-    setDoc((d) => ({
-      ...d,
-      parts: d.parts.map((p) =>
-        p.id === partId ? { ...p, features: p.features.filter((f) => f.id !== featureId) } : p,
-      ),
-    }));
-    setSelected((s) => (s.featureId === featureId ? { ...s, featureId: null } : s));
-  };
+  const applyGenerated = useCallback(
+    (result: GenerateResult) => {
+      setCode(result.code);
+      setModelName(result.name);
+      setSummary(result.summary);
+      setProjectName((current) => (projectId ? current : result.name));
+      setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }));
+      setTab('parameters');
+      setGenerateError(null);
+      if (result.notes.length > 0) {
+        toast({ title: 'Model generated', description: result.notes.join(' · '), tone: 'success' });
+      } else {
+        toast({ title: 'Model generated', description: result.summary || result.name, tone: 'success' });
+      }
+    },
+    [projectId, toast],
+  );
 
-  const addPart = (): void => {
-    const partId = uid('part');
-    const feature = newFeature('box', 'base');
-    const color = PALETTE[doc.parts.length % PALETTE.length];
-    setDoc((d) => ({
-      ...d,
-      parts: [
-        ...d.parts,
-        {
-          id: partId,
-          name: `Part ${d.parts.length + 1}`,
-          color,
-          materialId: d.materials[0].id,
-          position: [0, 0, 40],
-          rotation: [0, 0, 0],
-          features: [feature],
-        },
-      ],
-    }));
-    setSelected({ partId, featureId: feature.id });
-  };
+  const generate = useCallback(async () => {
+    const trimmed = prompt.trim();
+    if (!trimmed || generating) return;
+    if (!auth.user) {
+      setAuthOpen(true);
+      return;
+    }
+    setGenerating(true);
+    setGenerateError(null);
+    try {
+      const result = await api.generate(trimmed, code.trim() ? code : undefined);
+      applyGenerated(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Generation failed.';
+      setGenerateError(message);
+      toast({ title: 'Generation failed', description: message, tone: 'error' });
+    } finally {
+      setGenerating(false);
+    }
+  }, [applyGenerated, auth.user, code, generating, prompt, toast]);
 
-  const removePart = (partId: string): void => {
-    setDoc((d) => ({
-      ...d,
-      parts: d.parts.filter((p) => p.id !== partId),
-      contacts: d.contacts.filter((c) => c.a !== partId && c.b !== partId),
-    }));
-    setSelected((s) => (s.partId === partId ? { partId: null, featureId: null } : s));
-  };
+  const refreshVersions = useCallback(async (id: string) => {
+    try {
+      const detail = await api.getProject(id);
+      setVersions(detail.versions);
+    } catch {
+      /* history is informational */
+    }
+  }, []);
 
-  const addContact = (): void => {
-    setDoc((d) => {
-      if (d.parts.length < 2) return d;
-      const a = d.parts[0].id;
-      const b = d.parts[1].id;
-      if (d.contacts.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))) return d;
-      return { ...d, contacts: [...d.contacts, { id: uid('contact'), a, b, type: 'bonded' }] };
-    });
-  };
+  const save = useCallback(async () => {
+    if (saving) return;
+    if (!auth.user) {
+      setAuthOpen(true);
+      return;
+    }
+    if (!code.trim()) {
+      toast({ title: 'Nothing to save', description: 'Generate a model or load a template first.' });
+      return;
+    }
 
-  const solve = (): void => {
-    setRunning(true);
-    setError(null);
-    setProgress(3);
-    setStatus('Queued');
-    reqRef.current += 1;
-    const setup =
-      study.kind === 'structural' ? study.structural : study.kind === 'thermal' ? study.thermal : study.fluid;
-    workerRef.current?.postMessage({
-      id: reqRef.current,
-      kind: study.kind,
-      doc: JSON.parse(JSON.stringify(doc)) as Doc,
-      resolution: study.resolution,
-      setup,
-    });
-  };
+    setSaving(true);
+    const name = projectName.trim() || 'Untitled model';
+    const thumbnail = captureViewport();
 
-  const reset = (): void => {
-    setDoc(defaultDoc());
-    setStudy(defaultStudy());
-    setSelected({ partId: 'part_bracket', featureId: 'f2' });
-    setResult(null);
-    setMode('model');
-    setTab('study');
-    setError(null);
-  };
+    try {
+      if (projectId) {
+        const updated = await api.updateProject(projectId, {
+          name,
+          prompt,
+          description: summary,
+          code,
+          thumbnail,
+        });
+        setProjectName(updated.name);
+        setSaved({ name: updated.name, code: updated.code });
+        toast({ title: 'Project saved', description: updated.name, tone: 'success' });
+        void refreshVersions(projectId);
+      } else {
+        const created = await api.createProject({
+          name,
+          prompt,
+          description: summary,
+          code,
+          thumbnail,
+        });
+        setProjectId(created.id);
+        setProjectName(created.name);
+        setSaved({ name: created.name, code: created.code });
+        setVersions([]);
+        toast({ title: 'Project created', description: created.name, tone: 'success' });
+      }
+      await refreshProjects();
+    } catch (error) {
+      toast({
+        title: 'Save failed',
+        description: error instanceof Error ? error.message : 'Could not save the project.',
+        tone: 'error',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }, [auth.user, code, projectId, projectName, prompt, refreshProjects, refreshVersions, saving, summary, toast]);
 
-  const activePart = doc.parts.find((p) => p.id === selected.partId) ?? null;
+  const newProject = useCallback(() => {
+    lastCompiled.current = '';
+    setCode('');
+    setPrompt('');
+    setModelName('Untitled model');
+    setSummary('');
+    setProjectName('Untitled model');
+    setProjectId(null);
+    setSaved({ name: 'Untitled model', code: '' });
+    setVersions([]);
+    setGenerateError(null);
+    setMetrics(null);
+    setTab('parameters');
+    setMobileNavOpen(false);
+    resetCompiler();
+    toast({ title: 'New project', description: 'Describe a part below to generate geometry.' });
+  }, [resetCompiler, toast]);
+
+  const openProject = useCallback(
+    async (id: string) => {
+      setProjectsOpen(false);
+      setMobileNavOpen(false);
+      try {
+        const detail = await api.getProject(id);
+        const project = detail.project;
+        setCode(project.code);
+        setPrompt(project.prompt);
+        setProjectName(project.name);
+        setModelName(project.name);
+        setSummary(project.description ?? '');
+        setProjectId(project.id);
+        setSaved({ name: project.name, code: project.code });
+        setVersions(detail.versions);
+        setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }));
+        setTab('parameters');
+        toast({ title: 'Project opened', description: project.name });
+      } catch (error) {
+        toast({
+          title: 'Could not open project',
+          description: error instanceof Error ? error.message : 'Unknown error.',
+          tone: 'error',
+        });
+      }
+    },
+    [toast],
+  );
+
+  const renameProject = useCallback(
+    async (id: string, name: string) => {
+      try {
+        const updated = await api.updateProject(id, { name });
+        if (id === projectId) {
+          setProjectName(updated.name);
+          setSaved((current) => ({ ...current, name: updated.name }));
+        }
+        await refreshProjects();
+        toast({ title: 'Project renamed', description: updated.name, tone: 'success' });
+      } catch (error) {
+        toast({
+          title: 'Rename failed',
+          description: error instanceof Error ? error.message : 'Unknown error.',
+          tone: 'error',
+        });
+      }
+    },
+    [projectId, refreshProjects, toast],
+  );
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      try {
+        await api.deleteProject(id);
+        await refreshProjects();
+        if (id === projectId) {
+          newProject();
+        }
+        toast({ title: 'Project deleted', tone: 'success' });
+      } catch (error) {
+        toast({
+          title: 'Delete failed',
+          description: error instanceof Error ? error.message : 'Unknown error.',
+          tone: 'error',
+        });
+      }
+    },
+    [newProject, projectId, refreshProjects, toast],
+  );
+
+  const renameCurrent = useCallback(
+    (name: string) => {
+      setProjectName(name);
+      if (!projectId) return;
+      void api
+        .updateProject(projectId, { name })
+        .then(() => {
+          setSaved((current) => ({ ...current, name }));
+          void refreshProjects();
+        })
+        .catch((error: unknown) => {
+          toast({
+            title: 'Rename failed',
+            description: error instanceof Error ? error.message : 'Unknown error.',
+            tone: 'error',
+          });
+        });
+    },
+    [projectId, refreshProjects, toast],
+  );
+
+  const restoreVersion = useCallback(
+    (version: ProjectVersion) => {
+      setCode(version.code);
+      if (version.prompt) setPrompt(version.prompt);
+      setTab('parameters');
+      toast({
+        title: 'Version restored',
+        description: 'Save the project to keep this revision as the current one.',
+        tone: 'success',
+      });
+    },
+    [toast],
+  );
+
+  /* -------------------------------------------------------------- exports */
+
+  const exportModel = useCallback(
+    async (format: ExportFormat) => {
+      if (exporting) return;
+      if (!code.trim()) return;
+      setExporting(format);
+      const base = safeFileName(projectName || modelName || 'model');
+      try {
+        if (format === 'scad') {
+          downloadText(`${base}.scad`, code, 'text/plain');
+          toast({ title: 'SCAD exported', description: `${base}.scad`, tone: 'success' });
+          return;
+        }
+        const response = await compile(code, format, { silent: true });
+        if (!response || !response.ok) {
+          throw new Error(response?.error ?? 'The model could not be compiled for export.');
+        }
+        if (format === 'stl') {
+          downloadBytes(`${base}.stl`, response.output, 'model/stl');
+        } else {
+          downloadBytes(`${base}.dxf`, response.output, 'image/vnd.dxf');
+        }
+        toast({
+          title: `${format.toUpperCase()} exported`,
+          description: `${base}.${format} · ${(response.output.byteLength / 1024).toFixed(1)} KB`,
+          tone: 'success',
+        });
+      } catch (error) {
+        toast({
+          title: 'Export failed',
+          description: error instanceof Error ? error.message : 'Unknown error.',
+          tone: 'error',
+        });
+      } finally {
+        setExporting(null);
+      }
+    },
+    [code, compile, exporting, modelName, projectName, toast],
+  );
+
+  const applyTemplate = useCallback(
+    (template: CadTemplate) => {
+      lastCompiled.current = '';
+      setCode(template.code);
+      setPrompt(template.prompt);
+      setModelName(template.name);
+      setSummary(template.description);
+      setProjectName(template.name);
+      setProjectId(null);
+      setSaved({ name: template.name, code: template.code });
+      setVersions([]);
+      setTemplatesOpen(false);
+      setTab('parameters');
+      setGenerateError(null);
+      setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }));
+      toast({ title: 'Template loaded', description: `${template.name} · all dimensions are parametric` });
+    },
+    [toast],
+  );
+
+  /* ---------------------------------------------------------- shortcuts */
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void save();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [save]);
+
+  useEffect(() => {
+    const markInteracted = (): void => setInteracted(true);
+    window.addEventListener('pointerdown', markInteracted, { once: true });
+    window.addEventListener('keydown', markInteracted, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', markInteracted);
+      window.removeEventListener('keydown', markInteracted);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: BeforeUnloadEvent): void => {
+      if (!unsaved || !interacted) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [unsaved, interacted]);
+
+  useEffect(() => {
+    if (!projectId) {
+      setVersions([]);
+      return;
+    }
+    void refreshVersions(projectId);
+  }, [projectId, refreshVersions]);
+
+  if (!auth.ready) {
+    return (
+      <div className="flex h-full items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-5 w-5 animate-spin text-primary" />
+          <p className="text-xs text-muted-foreground">Starting ModelForge…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="app">
-      <header className="header">
-        <div className="brand">
-          <span className="brand-mark">◆</span>
-          <div>
-            <div className="brand-name">MODELFORGE</div>
-            <div className="brand-sub">parametric solids · structural FEA · thermal · CFD · drawings</div>
-          </div>
-        </div>
-        <input
-          className="doc-name"
-          value={doc.name}
-          onChange={(e) => setDoc((d) => ({ ...d, name: e.target.value }))}
-          spellCheck={false}
+    <div className="flex h-full w-full overflow-hidden bg-background">
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        projects={projects}
+        projectsLoading={projectsLoading}
+        activeProjectId={projectId}
+        onNewProject={newProject}
+        onOpenProjects={() => setProjectsOpen(true)}
+        onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenProject={(id) => void openProject(id)}
+        onOpenAuth={() => setAuthOpen(true)}
+        user={auth.user}
+        onSignOut={() => {
+          void auth.signOut();
+          newProject();
+        }}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar
+          projectName={projectName}
+          onRename={renameCurrent}
+          status={status}
+          saving={saving}
+          onSave={() => void save()}
+          onExport={(format) => void exportModel(format)}
+          exporting={exporting}
+          canExport={Boolean(code.trim())}
+          user={auth.user}
+          onOpenAuth={() => setAuthOpen(true)}
+          onSignOut={() => {
+            void auth.signOut();
+            newProject();
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onToggleInspector={() => setInspectorOpen((current) => !current)}
+          inspectorOpen={inspectorOpen}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
         />
-        <div className="header-stats">
-          <span>{doc.parts.length} parts</span>
-          <span>{doc.parts.reduce((n, p) => n + p.features.length, 0)} features</span>
-          <span>
-            {size[0].toFixed(0)} × {size[1].toFixed(0)} × {size[2].toFixed(0)} mm
-          </span>
+
+        {auth.healthError && (
+          <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/[0.08] px-3 py-1.5 text-2xs text-destructive-foreground/85">
+            <AlertTriangle className="h-3 w-3 shrink-0" />
+            <span className="truncate">API unreachable: {auth.healthError}</span>
+          </div>
+        )}
+
+        <div className="relative flex min-h-0 flex-1">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <ViewportPanel
+              settings={settings}
+              onSettingsChange={handleSettingsChange}
+              compiler={compiler}
+              metrics={metrics}
+              onMetrics={handleMetrics}
+              onOpenPrompt={() => {
+                document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe the model to generate"]')?.focus();
+              }}
+              hasCode={Boolean(code.trim())}
+            />
+
+            <PromptDock
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              onGenerate={() => void generate()}
+              generating={generating}
+              error={generateError}
+              onDismissError={() => setGenerateError(null)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenImage={() => {
+                if (!auth.user) {
+                  setAuthOpen(true);
+                  return;
+                }
+                setImageOpen(true);
+              }}
+              examples={EXAMPLE_PROMPTS}
+              showExamples={!code.trim()}
+              aiConfigured={auth.health?.ai.configured ?? true}
+              onExample={setPrompt}
+            />
+          </main>
+
+          <div
+            className={cn(
+              'absolute inset-0 z-30 w-full xl:static xl:z-auto xl:block xl:w-[384px] xl:shrink-0',
+              inspectorOpen ? 'block' : 'hidden',
+            )}
+          >
+            <RightPanel
+              tab={tab}
+              onTabChange={setTab}
+              parameters={parameters}
+              onParameterChange={handleParameterChange}
+              code={code}
+              onCodeChange={setCode}
+              onRun={runCode}
+              compiler={compiler}
+              metrics={metrics}
+              settings={settings}
+              onSettingsChange={handleSettingsChange}
+              modelName={modelName}
+              summary={summary}
+              onExport={(format) => void exportModel(format)}
+              exporting={exporting}
+              versions={versions}
+              onRestoreVersion={restoreVersion}
+              onClose={() => setInspectorOpen(false)}
+            />
+          </div>
         </div>
-      </header>
 
-      <div className="body">
-        <aside className="left">
-          <Tree
-            doc={doc}
-            selected={selected}
-            onSelect={(partId, featureId) => setSelected({ partId, featureId })}
-            onAddFeature={addFeature}
-            onRemoveFeature={removeFeature}
-            onAddPart={addPart}
-            onRemovePart={removePart}
-            onPatchPart={patchPart}
-            onPatchContact={(id, patch) =>
-              setDoc((d) => ({ ...d, contacts: d.contacts.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
-            }
-            onAddContact={addContact}
-            onRemoveContact={(id) => setDoc((d) => ({ ...d, contacts: d.contacts.filter((c) => c.id !== id) }))}
-            onReset={reset}
-          />
-          <FeatureEditor
-            doc={doc}
-            partId={selected.partId}
-            featureId={selected.featureId}
-            onPatchFeature={patchFeature}
-            onPatchPart={patchPart}
-          />
-        </aside>
-
-        <main className="center">
-          <div className="viewport-bar">
-            <div className="mode-toggle">
-              <button className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
-                Model
-              </button>
-              <button
-                className={mode === 'result' ? 'active' : ''}
-                onClick={() => setMode('result')}
-                disabled={!result || result.kind === 'fluid'}
-              >
-                Analysis result
-              </button>
-            </div>
-            <div className="viewport-info">
-              {result && result.kind === 'structural' && mode === 'result' && (
-                <span>
-                  von Mises · max {result.maxStress.toFixed(1)} MPa · disp {result.maxDisp.toFixed(3)} mm
-                </span>
-              )}
-              {result && result.kind === 'thermal' && mode === 'result' && (
-                <span>
-                  Temperature · {result.minT.toFixed(0)} … {result.maxT.toFixed(0)} °C
-                </span>
-              )}
-              {mode === 'model' && activePart && <span>{activePart.name} · {activePart.features.length} features</span>}
-            </div>
-          </div>
-          <Viewer3D
-            doc={doc}
-            asm={asm}
-            result={result}
-            mode={mode}
-            deform={deform}
-            showEdges={showEdges}
-            onToggleEdges={() => setShowEdges((v) => !v)}
-          />
-        </main>
-
-        <aside className="right">
-          <div className="right-tabs">
-            <button className={tab === 'study' ? 'active' : ''} onClick={() => setTab('study')}>
-              Study
-            </button>
-            <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
-              Results
-            </button>
-            <button className={tab === 'drawing' ? 'active' : ''} onClick={() => setTab('drawing')}>
-              Drawing
-            </button>
-          </div>
-          <div className="panel-body">
-            {tab === 'study' && (
-              <StudyPanel
-                doc={doc}
-                study={study}
-                onChange={setStudy}
-                onSolve={solve}
-                running={running}
-                progress={progress}
-                status={status}
-                error={error}
-              />
-            )}
-            {tab === 'results' && (
-              <ResultsPanel result={result} deform={deform} onDeform={setDeform} running={running} />
-            )}
-            {tab === 'drawing' && <DrawingPanel doc={doc} />}
-          </div>
-        </aside>
+        <StatusBar compiler={compiler} parameterCount={parameters.length} user={auth.user} unsaved={unsaved} />
       </div>
+
+      <ProjectsDialog
+        open={projectsOpen}
+        onOpenChange={setProjectsOpen}
+        projects={projects}
+        loading={projectsLoading}
+        error={projectsError}
+        activeId={projectId}
+        onRefresh={() => void refreshProjects()}
+        onOpenProject={(id) => void openProject(id)}
+        onDelete={deleteProject}
+        onRename={renameProject}
+        onCreate={() => {
+          setProjectsOpen(false);
+          newProject();
+        }}
+      />
+
+      <TemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} onSelect={applyTemplate} />
+
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        health={auth.health}
+        healthError={auth.healthError}
+        user={auth.user}
+        onRefreshHealth={auth.refreshHealth}
+      />
+
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
+
+      <ImageToCadDialog open={imageOpen} onOpenChange={setImageOpen} onGenerated={applyGenerated} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <TooltipProvider delayDuration={280}>
+        <ToastProvider>
+          <Workspace />
+        </ToastProvider>
+      </TooltipProvider>
+    </AuthProvider>
   );
 }
