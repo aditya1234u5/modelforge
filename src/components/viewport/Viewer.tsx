@@ -1,6 +1,6 @@
-import { Grid, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { ModelMetrics, ViewSettings } from '@/types';
@@ -31,7 +31,6 @@ function prepare(geometry: Geometry): PreparedGeometry | null {
     box.getSize(size);
     const centerX = (box.min.x + box.max.x) / 2;
     const centerY = (box.min.y + box.max.y) / 2;
-    // Sit the model on the grid plane (Z = 0), centred in X/Y.
     loaded.translate(-centerX, -centerY, -box.min.z);
     loaded.computeBoundingBox();
     loaded.computeBoundingSphere();
@@ -60,26 +59,27 @@ function CameraRig({
   radius,
   center,
   settings,
+  viewMode,
 }: {
   radius: number;
   center: [number, number, number];
   settings: ViewSettings;
+  viewMode: 'perspective' | 'orthographic';
 }) {
   const camera = useThree((state) => state.camera);
   const controls = useThree((state) => state.controls) as { target: THREE.Vector3; update: () => void } | null;
   const size = useThree((state) => state.size);
   const cameraRef = useRef<THREE.Camera | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
 
-  // Store camera reference
   useEffect(() => {
     cameraRef.current = camera;
+    if (camera) setCameraReady(true);
   }, [camera]);
 
-  // Reframe whenever the model, the projection or the reset button changes.
   useEffect(() => {
-    // Ensure camera is ready
-    if (!camera || !cameraRef.current) return;
-    
+    if (!cameraReady || !cameraRef.current) return;
+
     const cam = cameraRef.current;
     const target = new THREE.Vector3(...center);
     const distance = Math.max(radius * 2.9, 18);
@@ -87,13 +87,12 @@ function CameraRig({
 
     cam.up.set(0, 0, 1);
     cam.position.copy(target).addScaledVector(direction, distance);
-    
+
     if (cam instanceof THREE.PerspectiveCamera) {
-      const perspective = cam;
-      perspective.fov = 32;
-      perspective.near = Math.max(distance / 500, 0.05);
-      perspective.far = distance * 40;
-      perspective.updateProjectionMatrix();
+      cam.fov = 32;
+      cam.near = Math.max(distance / 500, 0.05);
+      cam.far = distance * 40;
+      cam.updateProjectionMatrix();
     }
 
     const ctrl = controls;
@@ -102,25 +101,26 @@ function CameraRig({
       ctrl.update();
     }
     cam.lookAt(target);
-  }, [camera, radius, settings.viewMode, settings.resetToken]);
+  }, [cameraReady, radius, center, settings.resetToken, viewMode]);
 
-  // Keep the orthographic frustum proportional to the canvas.
   useEffect(() => {
-    if (settings.viewMode !== 'orthographic') return;
+    if (viewMode !== 'orthographic') return;
+    if (!cameraReady || !cameraRef.current) return;
+
     const cam = cameraRef.current;
-    if (!cam || !(cam instanceof THREE.OrthographicCamera)) return;
-    
+    if (!(cam instanceof THREE.OrthographicCamera)) return;
+    if (!size || size.width === 0 || size.height === 0) return;
+
     const aspect = size.width / Math.max(size.height, 1);
     const half = Math.max(radius * 1.45, 8);
-    const ortho = cam as THREE.OrthographicCamera;
-    ortho.left = -half * aspect;
-    ortho.right = half * aspect;
-    ortho.top = half;
-    ortho.bottom = -half;
-    ortho.near = -20_000;
-    ortho.far = 20_000;
-    ortho.updateProjectionMatrix();
-  }, [camera, radius, settings.viewMode, size.width, size.height]);
+    cam.left = -half * aspect;
+    cam.right = half * aspect;
+    cam.top = half;
+    cam.bottom = -half;
+    cam.near = -20_000;
+    cam.far = 20_000;
+    cam.updateProjectionMatrix();
+  }, [cameraReady, radius, size, viewMode]);
 
   return null;
 }
@@ -146,13 +146,11 @@ function Scene({
   const cell = Math.max(Math.round((prepared?.radius ?? 40) / 4), 1);
   const extent = Math.max((prepared?.radius ?? 40) * 18, 120);
 
-  // Calculate radius for camera from either prepared geometry or colored group
   const radius = prepared?.radius ?? 40;
   const center = prepared?.center ?? [0, 0, 0];
 
   return (
     <>
-      {/* Professional Studio Lighting */}
       <ambientLight intensity={0.4} />
       <hemisphereLight intensity={0.6} groundColor="#080b0e" color="#cfe9ff" />
       <directionalLight
@@ -160,7 +158,7 @@ function Scene({
         intensity={2.4}
         color="#eef8ff"
         castShadow
-        shadow-map-size={2048}
+        shadow-map-size={{ width: 2048, height: 2048 }}
         shadow-camera-near={0.1}
         shadow-camera-far={radius * 10}
         shadow-camera-left={-radius * 3}
@@ -176,7 +174,6 @@ function Scene({
       />
       <directionalLight position={[0, radius, -radius * 2]} intensity={0.45} color="#99f6e4" />
 
-      {/* Professional Engineering Grid */}
       {settings.showGrid && (
         <Grid
           args={[extent, extent]}
@@ -194,10 +191,8 @@ function Scene({
         />
       )}
 
-      {/* Axes Gizmo */}
       {settings.showAxes && <primitive object={axes} />}
 
-      {/* Model Rendering */}
       {coloredGroup ? (
         <primitive object={coloredGroup} />
       ) : prepared ? (
@@ -213,7 +208,7 @@ function Scene({
         </mesh>
       ) : null}
 
-      <CameraRig radius={radius} center={center} settings={settings} />
+      <CameraRig radius={radius} center={center} settings={settings} viewMode={settings.viewMode} />
       <OrbitControls
         makeDefault
         enableDamping
@@ -225,12 +220,6 @@ function Scene({
         maxDistance={radius * 24}
         screenSpacePanning
       />
-
-      {settings.viewMode === 'perspective' ? (
-        <PerspectiveCamera makeDefault fov={32} near={0.1} far={40_000} up={[0, 0, 1]} />
-      ) : (
-        <OrthographicCamera makeDefault near={-20_000} far={20_000} up={[0, 0, 1]} />
-      )}
     </>
   );
 }
@@ -270,9 +259,8 @@ export function Viewer({ geometry, coloredGeometry, settings, onMetrics }: Viewe
       ) : (
         <>
           <ambientLight intensity={0.4} />
-          <CameraRig radius={40} center={[0, 0, 0]} settings={settings} />
+          <CameraRig radius={40} center={[0, 0, 0]} settings={settings} viewMode={settings.viewMode} />
           <OrbitControls makeDefault enableDamping />
-          <PerspectiveCamera makeDefault fov={32} near={0.1} far={40_000} up={[0, 0, 1]} />
         </>
       )}
     </Canvas>
