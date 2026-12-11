@@ -61,7 +61,7 @@ export function PropertiesPanel({
   return (
     <div className="space-y-1 pb-4">
       <Section title="Model" icon={<Box className="h-3 w-3" />}>
-        <p className="mb-2 truncate text-[12.5px] font-medium text-foreground">{modelName || 'Untitled model'}</p>
+        <p className="mb-2 truncate text-sm font-medium text-foreground">{modelName || 'Untitled model'}</p>
         {summary ? (
           <p className="mb-2.5 line-clamp-4 text-[11px] leading-relaxed text-muted-foreground">{summary}</p>
         ) : (

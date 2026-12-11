@@ -6,6 +6,7 @@ import {
   PanelLeftOpen,
   Plus,
   Settings,
+  Box,
   X,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -21,20 +22,24 @@ interface NavItemProps {
   onClick: () => void;
   collapsed: boolean;
   shortcut?: string;
+  isActive?: boolean;
 }
 
-function NavItem({ icon, label, onClick, collapsed, shortcut }: NavItemProps) {
+function NavItem({ icon, label, onClick, collapsed, shortcut, isActive }: NavItemProps) {
   const button = (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[12.5px] font-medium text-muted-foreground transition-colors',
-        'hover:bg-white/[0.045] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50',
+        'group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors',
+        'hover:bg-white/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50',
+        isActive && 'bg-white/[0.05] text-primary',
         collapsed && 'justify-center px-0',
       )}
     >
-      <span className="text-muted-foreground/80 transition-colors group-hover:text-primary">{icon}</span>
+      <span className={cn('text-muted-foreground/70 transition-colors', isActive && 'text-primary', 'group-hover:text-foreground')}>
+        {icon}
+      </span>
       {!collapsed && (
         <>
           <span className="truncate">{label}</span>
@@ -101,10 +106,11 @@ export function Sidebar({
         className={cn(
           'fixed inset-y-0 left-0 z-40 flex h-full shrink-0 flex-col border-r border-border/70 bg-panel/95 backdrop-blur-xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
-          collapsed ? 'w-[68px]' : 'w-[248px]',
+          collapsed ? 'w-[68px]' : 'w-[220px]',
         )}
       >
-        <div className={cn('flex h-14 shrink-0 items-center border-b border-border/70 px-3', collapsed && 'justify-center px-0')}>
+        {/* Header */}
+        <div className={cn('flex h-12 shrink-0 items-center border-b border-border/70 px-3', collapsed && 'justify-center px-0')}>
           <button type="button" onClick={onNewProject} className="min-w-0 text-left" aria-label="ModelForge home">
             <Logo collapsed={collapsed} />
           </button>
@@ -118,23 +124,52 @@ export function Sidebar({
           </button>
         </div>
 
+        {/* Primary Actions */}
         <div className={cn('px-2 py-3', collapsed && 'px-1.5')}>
           <Button onClick={onNewProject} className={cn('w-full', collapsed && 'px-0')} size="sm">
             <Plus className="h-3.5 w-3.5" />
-            {!collapsed && 'New project'}
+            {!collapsed && 'New Project'}
           </Button>
         </div>
 
+        {/* Main Navigation */}
         <nav className={cn('space-y-0.5 px-2', collapsed && 'px-1.5')}>
-          <NavItem icon={<FolderOpen className="h-4 w-4" />} label="Saved models" onClick={onOpenProjects} collapsed={collapsed} />
-          <NavItem icon={<LayoutTemplate className="h-4 w-4" />} label="Templates" onClick={onOpenTemplates} collapsed={collapsed} />
-          <NavItem icon={<Settings className="h-4 w-4" />} label="Settings" onClick={onOpenSettings} collapsed={collapsed} />
+          <NavItem
+            icon={<FolderOpen className="h-4 w-4" />}
+            label="Saved Models"
+            onClick={onOpenProjects}
+            collapsed={collapsed}
+            isActive={false}
+            shortcut="⌘O"
+          />
+          <NavItem
+            icon={<LayoutTemplate className="h-4 w-4" />}
+            label="Templates"
+            onClick={onOpenTemplates}
+            collapsed={collapsed}
+            shortcut="⌘T"
+          />
+          <NavItem
+            icon={<Box className="h-4 w-4" />}
+            label="Components"
+            onClick={() => {}}
+            collapsed={collapsed}
+            shortcut="⌘C"
+          />
+          <NavItem
+            icon={<Settings className="h-4 w-4" />}
+            label="Settings"
+            onClick={onOpenSettings}
+            collapsed={collapsed}
+            shortcut="⌘,"
+          />
         </nav>
 
+        {/* Recent Projects */}
         {!collapsed && (
           <div className="mt-5 flex min-h-0 flex-1 flex-col px-2">
             <div className="mb-1.5 flex items-center justify-between px-1">
-              <span className="text-2xs uppercase tracking-[0.14em] text-muted-foreground/60">Recent</span>
+              <span className="text-2xs uppercase tracking-[0.14em] text-muted-foreground/60">Recent Projects</span>
               <button
                 type="button"
                 onClick={onOpenProjects}
@@ -164,8 +199,8 @@ export function Sidebar({
                   onClick={() => onOpenProject(project.id)}
                   className={cn(
                     'flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors',
-                    'hover:bg-white/[0.045] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50',
-                    activeProjectId === project.id && 'bg-white/[0.06]',
+                    'hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50',
+                    activeProjectId === project.id && 'bg-white/[0.05]',
                   )}
                 >
                   <span
@@ -175,7 +210,7 @@ export function Sidebar({
                     )}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11.5px] text-foreground/85">{project.name}</span>
+                    <span className="block truncate text-sm text-foreground/85">{project.name}</span>
                     <span className="block truncate text-[10px] text-muted-foreground/55">
                       {formatRelative(project.updatedAt)}
                     </span>
@@ -186,6 +221,7 @@ export function Sidebar({
           </div>
         )}
 
+        {/* User Section */}
         {!collapsed && (
           <div className="mt-auto border-t border-border/70 px-2 py-2.5">
             {user ? (
@@ -194,7 +230,7 @@ export function Sidebar({
                   {initials(user.email)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] text-foreground/85">{user.email ?? 'Local workspace'}</p>
+                  <p className="truncate text-sm text-foreground/85">{user.email ?? 'Local workspace'}</p>
                   <p className="text-[9.5px] uppercase tracking-wide text-muted-foreground/60">
                     {user.mode === 'local' ? 'Local mode' : 'Cloud account'}
                   </p>
@@ -205,19 +241,20 @@ export function Sidebar({
                     onClick={onSignOut}
                     className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground/70 hover:text-foreground"
                   >
-                    Out
+                    Sign Out
                   </button>
                 )}
               </div>
             ) : (
               <Button variant="subtle" size="sm" className="w-full justify-start" onClick={onOpenAuth}>
                 <LogIn className="h-3.5 w-3.5" />
-                Sign in
+                Sign In
               </Button>
             )}
           </div>
         )}
 
+        {/* Collapse Toggle */}
         <div className={cn('flex items-center border-t border-border/70 px-2 py-1.5', collapsed ? 'justify-center' : 'justify-end')}>
           <Hint label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} side="right">
             <Button variant="ghost" size="icon-sm" onClick={onToggleCollapsed} aria-label="Toggle sidebar">

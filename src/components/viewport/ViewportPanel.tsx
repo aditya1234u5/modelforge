@@ -82,9 +82,9 @@ export function ViewportPanel({
     <div data-viewport className="viewport-grid relative min-h-0 flex-1 overflow-hidden">
       <Viewer geometry={geometry} coloredGeometry={coloredGeometry} settings={settings} onMetrics={onMetrics} />
 
-      {/* projection + display controls */}
+      {/* View Controls */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-border/70 bg-panel/85 p-1 shadow-panel backdrop-blur-md">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-border/70 bg-panel/85 p-1 shadow-panel-elevated backdrop-blur-xl">
           <ToolButton
             label="Perspective view"
             active={settings.viewMode === 'perspective'}
@@ -138,13 +138,13 @@ export function ViewportPanel({
 
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           {busy && (
-            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-panel/85 px-2.5 py-1.5 text-2xs text-muted-foreground shadow-panel backdrop-blur-md">
+            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-panel/85 px-2.5 py-1.5 text-2xs text-muted-foreground shadow-panel-elevated backdrop-blur-xl">
               <Loader2 className="h-3 w-3 animate-spin text-primary" />
               Compiling geometry…
             </div>
           )}
           {geometry && compiler.metrics && !busy && (
-            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-panel/85 px-2.5 py-1.5 text-2xs text-muted-foreground shadow-panel backdrop-blur-md">
+            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-panel/85 px-2.5 py-1.5 text-2xs text-muted-foreground shadow-panel-elevated backdrop-blur-xl">
               <CircleDot className="h-3 w-3 text-success" />
               {compiler.metrics.triangles.toLocaleString()} triangles
               <span className="text-border">·</span>
@@ -154,10 +154,10 @@ export function ViewportPanel({
         </div>
       </div>
 
-      {/* empty state */}
+      {/* Empty State */}
       {!geometry && !busy && !error && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-          <div className="pointer-events-auto max-w-sm animate-fade-in rounded-2xl border border-border/60 bg-panel/70 p-7 text-center shadow-panel backdrop-blur-xl">
+          <div className="pointer-events-auto max-w-sm animate-fade-in rounded-2xl border border-border/60 bg-panel/70 p-7 text-center shadow-panel-elevated backdrop-blur-xl">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-primary/25 bg-primary/10">
               <Sparkles className="h-5 w-5 text-primary" />
             </div>
@@ -182,7 +182,7 @@ export function ViewportPanel({
         </div>
       )}
 
-      {/* geometry building for the first time */}
+      {/* Compiling State */}
       {!geometry && busy && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="flex flex-col items-center gap-3 rounded-xl border border-border/60 bg-panel/80 px-6 py-5 backdrop-blur-xl">
@@ -192,10 +192,10 @@ export function ViewportPanel({
         </div>
       )}
 
-      {/* compile error */}
+      {/* Compile Error */}
       {error && (
         <div className="absolute bottom-3 left-3 right-3 z-10 sm:right-auto sm:max-w-md">
-          <div className="overflow-hidden rounded-lg border border-destructive/40 bg-[hsl(0_40%_8%/0.92)] shadow-panel backdrop-blur-md">
+          <div className="overflow-hidden rounded-lg border border-destructive/40 bg-[hsl(0_40%_8%/0.92)] shadow-panel-elevated backdrop-blur-md">
             <button
               type="button"
               onClick={() => setShowLogs((current) => !current)}
@@ -235,7 +235,7 @@ export function ViewportPanel({
         </div>
       )}
 
-      {/* quick dimensions */}
+      {/* Quick Dimensions */}
       {geometry && metrics && compiler.status !== 'error' && (
         <div className="pointer-events-none absolute bottom-3 right-3 hidden items-center gap-2 rounded-lg border border-border/60 bg-panel/80 px-2.5 py-1.5 font-mono text-[11px] text-foreground/80 backdrop-blur-md sm:flex">
           {formatNumber(metrics.width, 1)} × {formatNumber(metrics.depth, 1)} × {formatNumber(metrics.height, 1)}

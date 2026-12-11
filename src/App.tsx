@@ -92,6 +92,10 @@ function Workspace() {
   const [authOpen, setAuthOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
 
+  // Undo/Redo history
+  const [history, setHistory] = useState<string[]>([INITIAL_TEMPLATE.code]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+
   const codeRef = useRef(code);
   const lastCompiled = useRef('');
   const meshFilesRef = useRef<Map<string, Uint8Array>>(new Map());
@@ -162,15 +166,35 @@ function Workspace() {
     setSettings((current) => ({ ...current, ...patch }));
   }, []);
 
+  // History management for undo/redo
+  const pushHistory = useCallback((newCode: string) => {
+    setHistory((prev) => {
+      const newHistory = prev.slice(0, historyIndex + 1);
+      newHistory.push(newCode);
+      return newHistory.slice(-50); // Keep last 50 states
+    });
+    setHistoryIndex((prev) => Math.min(prev + 1, 49));
+  }, [historyIndex]);
+
+  const setCodeWithHistory = useCallback((newCode: string | ((prev: string) => string)) => {
+    setCode((current) => {
+      const next = typeof newCode === 'function' ? newCode(current) : newCode;
+      if (next !== current) {
+        pushHistory(next);
+      }
+      return next;
+    });
+  }, [pushHistory, historyIndex]);
+
   const handleParameterChange = useCallback((parameter: CadParameter, value: number) => {
-    setCode((current) => updateParameter(current, parameter, value));
-  }, []);
+    setCodeWithHistory((current) => updateParameter(current, parameter, value));
+  }, [setCodeWithHistory]);
 
   /* ------------------------------------------------------------ projects */
 
   const applyGenerated = useCallback(
     (result: GenerateResult) => {
-      setCode(result.code);
+      setCodeWithHistory(result.code);
       setModelName(result.name);
       setSummary(result.summary);
       setProjectName((current) => (projectId ? current : result.name));
@@ -183,7 +207,7 @@ function Workspace() {
         toast({ title: 'Model generated', description: result.summary || result.name, tone: 'success' });
       }
     },
-    [projectId, toast],
+    [projectId, toast, setCodeWithHistory],
   );
 
   const generate = useCallback(async () => {
@@ -227,6 +251,26 @@ function Workspace() {
       setGenerating(false);
     }
   }, [applyGenerated, auth.user, code, toast]);
+
+  // Undo/Redo functions
+  const undo = useCallback(() => {
+    if (historyIndex > 0) {
+      const newIndex = historyIndex - 1;
+      setHistoryIndex(newIndex);
+      setCode(history[newIndex]);
+    }
+  }, [history, historyIndex]);
+
+  const redo = useCallback(() => {
+    if (historyIndex < history.length - 1) {
+      const newIndex = historyIndex + 1;
+      setHistoryIndex(newIndex);
+      setCode(history[newIndex]);
+    }
+  }, [history, historyIndex]);
+
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < history.length - 1;
 
   const refreshVersions = useCallback(async (id: string) => {
     try {
@@ -471,7 +515,7 @@ function Workspace() {
   const applyTemplate = useCallback(
     (template: CadTemplate) => {
       lastCompiled.current = '';
-      setCode(template.code);
+      setCodeWithHistory(template.code);
       setPrompt(template.prompt);
       setModelName(template.name);
       setSummary(template.description);
@@ -485,7 +529,7 @@ function Workspace() {
       setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }));
       toast({ title: 'Template loaded', description: `${template.name} · all dimensions are parametric` });
     },
-    [toast],
+    [toast, setCodeWithHistory],
   );
 
   /* ---------------------------------------------------------- shortcuts */
@@ -581,8 +625,13 @@ function Workspace() {
           }}
           onOpenSettings={() => setSettingsOpen(true)}
           onToggleInspector={() => setInspectorOpen((current) => !current)}
-          inspectorOpen={inspectorOpen}
           onOpenMobileNav={() => setMobileNavOpen(true)}
+          onUndo={undo}
+          onRedo={redo}
+          onResetView={() => setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }))}
+          onFrameModel={() => setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }))}
+          canUndo={canUndo}
+          canRedo={canRedo}
         />
 
         {auth.healthError && (

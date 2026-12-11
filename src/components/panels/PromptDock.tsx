@@ -52,8 +52,8 @@ export function PromptDock({
   };
 
   const categories = ['all', ...getCategories()];
-  const filteredTemplates = activeCategory === 'all' 
-    ? PROMPT_TEMPLATES 
+  const filteredTemplates = activeCategory === 'all'
+    ? PROMPT_TEMPLATES
     : getTemplatesByCategory(activeCategory as any);
 
   return (
@@ -61,7 +61,7 @@ export function PromptDock({
       <div className="mx-auto w-full max-w-3xl">
         <div
           className={cn(
-            'flex items-end gap-2 rounded-xl border bg-black/25 p-1.5 transition-colors',
+            'flex items-end gap-2 rounded-xl border bg-panel/50 p-1.5 transition-colors',
             focused ? 'border-primary/45 shadow-[0_0_0_3px_hsl(var(--primary)/0.08)]' : 'border-border/70',
           )}
         >
@@ -84,7 +84,7 @@ export function PromptDock({
             }}
             placeholder="Describe a part — e.g. a cylindrical container, 80 mm diameter, 100 mm tall, with a screw-on lid"
             aria-label="Describe the model to generate"
-            className="max-h-[108px] min-h-[34px] flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
+            className="max-h-[108px] min-h-[34px] flex-1 resize-none bg-transparent px-1 py-1.5 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60"
           />
 
           <div className="mb-0.5 flex items-center gap-1">
@@ -93,7 +93,7 @@ export function PromptDock({
                 <ImagePlus className="h-4 w-4" />
               </Button>
             </Hint>
-            <Button onClick={submit} disabled={!prompt.trim() || generating} className="gap-1.5">
+            <Button onClick={submit} disabled={!prompt.trim() || generating} className="gap-1.5 btn-primary">
               {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
               {generating ? 'Generating' : 'Generate'}
               <kbd className="ml-0.5 hidden rounded border border-black/20 bg-black/20 px-1 text-[9px] font-normal text-primary-foreground/70 sm:inline">

@@ -141,12 +141,23 @@ function Scene({
 
   return (
     <>
-      <ambientLight intensity={0.65} />
-      <hemisphereLight args={['#cfe9ff', '#080b0e', 0.55]} />
+      {/* Professional Studio Lighting */}
+      <ambientLight intensity={0.4} />
+      <hemisphereLight args={["#cfe9ff", "#080b0e", 0.6]} />
       <directionalLight
         position={[radius * 2, -radius * 2.6, radius * 3.2]}
         intensity={2.4}
         color="#eef8ff"
+        castShadow
+        shadow-map-size-width={2048}
+        shadow-map-size-height={2048}
+        shadow-camera-near={0.1}
+        shadow-camera-far={radius * 10}
+        shadow-camera-left={-radius * 3}
+        shadow-camera-right={radius * 3}
+        shadow-camera-top={radius * 3}
+        shadow-camera-bottom={-radius * 3}
+        shadow-bias={-0.0001}
       />
       <directionalLight
         position={[-radius * 2.6, radius * 1.6, radius * 1.4]}
@@ -155,6 +166,7 @@ function Scene({
       />
       <directionalLight position={[0, radius, -radius * 2]} intensity={0.45} color="#99f6e4" />
 
+      {/* Professional Engineering Grid */}
       {settings.showGrid && (
         <Grid
           args={[extent, extent]}
@@ -172,8 +184,10 @@ function Scene({
         />
       )}
 
+      {/* Axes Gizmo */}
       {settings.showAxes && <primitive object={axes} />}
 
+      {/* Model Rendering */}
       {coloredGroup ? (
         <primitive object={coloredGroup} />
       ) : prepared ? (
@@ -236,7 +250,7 @@ export function Viewer({ geometry, coloredGeometry, settings, onMetrics }: Viewe
   return (
     <Canvas
       dpr={[1, 2]}
-      shadows={false}
+      shadows
       gl={{ antialias: true, preserveDrawingBuffer: true, alpha: true, powerPreference: 'high-performance' }}
       camera={{ fov: 32, near: 0.1, far: 40_000, position: [140, -180, 130], up: [0, 0, 1] }}
       className="!absolute inset-0"
@@ -245,7 +259,7 @@ export function Viewer({ geometry, coloredGeometry, settings, onMetrics }: Viewe
         <Scene prepared={prepared} coloredGroup={group} settings={settings} />
       ) : (
         <>
-          <ambientLight intensity={0.8} />
+          <ambientLight intensity={0.4} />
           <CameraRig radius={40} center={[0, 0, 0]} settings={settings} />
           <OrbitControls makeDefault enableDamping />
           <PerspectiveCamera makeDefault fov={32} near={0.1} far={40_000} up={[0, 0, 1]} />
