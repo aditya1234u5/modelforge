@@ -158,7 +158,7 @@ function Scene({
         intensity={2.4}
         color="#eef8ff"
         castShadow
-        shadow-map-size={{ width: 2048, height: 2048 }}
+        shadow-mapSize={[2048, 2048]}
         shadow-camera-near={0.1}
         shadow-camera-far={radius * 10}
         shadow-camera-left={-radius * 3}
