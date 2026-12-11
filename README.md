@@ -15,10 +15,30 @@ Describe a part in plain English (or drop in a reference photo), get **real para
 | Parametric sliders | Variables are extracted from the top of the source (customizer hints like `[40:1:260]` supported). A slider edit rewrites that one literal and recompiles — no AI call. |
 | Compile | `@lofcz/openscad-wasm` (Manifold backend) inside a dedicated Web Worker, STL parsed with three.js and rendered Z-up with React Three Fiber. |
 | Errors | OpenSCAD's own message is shown verbatim, e.g. `Parser error: syntax error in file /input.scad, line 2`. |
-| Export | `.stl` (binary), `.scad` (source), `.dxf` (top-down projection of the solid). |
+| Export | `.stl` (binary), `.scad` (source), `.dxf` (top-down projection), `.off` (colored mesh with per-face colors). |
 | Projects | Create / save / reopen / rename / delete with thumbnails captured from the viewport, plus a 25-entry revision history. |
 | Auth | Supabase email/password when configured; otherwise a local single-user mode. |
 | Templates | Six real parametric models that compile out of the box: mounting enclosure, spur gear, phone stand, angle bracket, threaded container, revolved vase. |
+
+## ✨ New Features (v2.0)
+
+### OpenSCAD Libraries (MCAD, BOSL, BOSL2)
+Popular OpenSCAD libraries are now bundled and automatically loaded when referenced via `use <MCAD/...>` or `include <BOSL2/...>` in your code. No manual setup required.
+
+### Colored Mesh Rendering (OFF Format)
+Models using OpenSCAD's `color()` function now render with per-face colors in the viewport. Export as `.off` to preserve colors for downstream tools.
+
+### Smart Parameter Ranges
+Slider ranges are now calculated intelligently based on default values (e.g., 94mm → 0–100, 2.7 → 0–10), preventing runaway expansion. Supports customizer hints `// [min:max:step]`.
+
+### Mesh File Imports
+Use `import("mesh.stl")` or `import("model.obj")` in your OpenSCAD code. Place mesh files in `public/meshes/` and they'll be auto-loaded.
+
+### Fix with AI
+When compilation fails, a "Fix with AI" button appears in the error panel. Click it to have the AI regenerate the model with the error fixed.
+
+### Multi-Provider AI Support
+Supports OpenAI, Anthropic (Claude), Google (Gemini), OpenRouter, DeepSeek, and custom OpenAI-compatible endpoints. Configure via `AI_PROVIDER` in `.env`.
 
 ## Requirements
 
@@ -40,15 +60,69 @@ Open <http://127.0.0.1:5180>. Without any keys the app still runs: the CAD engin
 
 The key is read by the Express server only — it is never bundled or sent to the browser.
 
+### Quick setup (OpenAI-compatible)
 ```ini
+AI_PROVIDER=openai          # openai, anthropic, google, openrouter, deepseek, custom
 AI_API_KEY=sk-...
-AI_BASE_URL=https://api.openai.com/v1
 AI_MODEL=gpt-4o-mini
-AI_VISION_MODEL=gpt-4o          # must accept images; defaults to AI_MODEL
-AI_JSON_MODE=true               # set false if the provider rejects response_format
+AI_VISION_MODEL=gpt-4o      # must accept images; defaults to AI_MODEL
+AI_JSON_MODE=true           # set false if the provider rejects response_format
 ```
 
-Any OpenAI-compatible endpoint works (OpenAI, OpenRouter, Google's OpenAI layer, a local Ollama at `http://127.0.0.1:11434/v1`, …).
+### Provider-specific examples
+
+**OpenAI (default)**
+```ini
+AI_PROVIDER=openai
+AI_API_KEY=sk-...
+AI_MODEL=gpt-4o-mini
+AI_VISION_MODEL=gpt-4o
+```
+
+**Anthropic (Claude)**
+```ini
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+AI_MODEL=claude-3-5-sonnet-20241022
+AI_VISION_MODEL=claude-3-5-sonnet-20241022
+AI_JSON_MODE=false          # Anthropic doesn't use JSON mode
+```
+
+**Google (Gemini) — free tier available**
+```ini
+AI_PROVIDER=google
+GOOGLE_API_KEY=<key from https://aistudio.google.com/apikey>
+AI_MODEL=gemini-1.5-flash
+AI_VISION_MODEL=gemini-1.5-flash
+AI_JSON_MODE=true
+```
+
+**OpenRouter**
+```ini
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-...
+AI_MODEL=anthropic/claude-3.5-sonnet
+AI_VISION_MODEL=anthropic/claude-3.5-sonnet
+```
+
+**DeepSeek**
+```ini
+AI_PROVIDER=deepseek
+AI_API_KEY=sk-...
+AI_MODEL=deepseek-chat
+AI_VISION_MODEL=deepseek-chat
+```
+
+**Custom OpenAI-compatible (Ollama, etc.)**
+```ini
+AI_PROVIDER=custom
+AI_API_KEY=sk-...
+AI_BASE_URL=http://127.0.0.1:11434/v1
+AI_MODEL=llama3.1
+AI_VISION_MODEL=llama3.1
+```
+
+Restart the API after editing `.env`. If the key is missing, `POST /api/ai/generate` returns `503` with a setup hint.
 
 ### Using a free Gemini API key
 
