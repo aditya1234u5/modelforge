@@ -10,7 +10,7 @@ const trim = (value: string | undefined): string => (value ?? '').trim();
 const supabaseUrl = trim(process.env.SUPABASE_URL);
 const serviceKey = trim(process.env.SUPABASE_SERVICE_ROLE_KEY);
 
-type AIProvider = 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
+type AIProvider = 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom' | 'fal';
 
 interface AIProviderConfig {
   name: AIProvider;
@@ -61,6 +61,12 @@ const PROVIDER_DEFAULTS: Record<AIProvider, Partial<AIProviderConfig>> = {
     visionModel: 'gpt-4o-mini',
     jsonMode: true,
   },
+  fal: {
+    baseUrl: 'https://fal.ai/api',
+    model: 'fal-ai/flux-pro/v1.1',
+    visionModel: 'fal-ai/flux-pro/v1.1',
+    jsonMode: false,
+  },
 };
 
 function getProviderConfig(): AIProviderConfig {
@@ -69,7 +75,7 @@ function getProviderConfig(): AIProviderConfig {
 
   return {
     name: provider,
-    apiKey: trim(process.env.AI_API_KEY) || trim(process.env.ANTHROPIC_API_KEY) || trim(process.env.GOOGLE_API_KEY) || trim(process.env.OPENROUTER_API_KEY) || '',
+    apiKey: trim(process.env.AI_API_KEY) || trim(process.env.ANTHROPIC_API_KEY) || trim(process.env.GOOGLE_API_KEY) || trim(process.env.OPENROUTER_API_KEY) || trim(process.env.FAL_API_KEY) || '',
     baseUrl: (trim(process.env.AI_BASE_URL) || defaults.baseUrl || '').replace(/\/+$/, ''),
     model: trim(process.env.AI_MODEL) || defaults.model || 'gpt-4o-mini',
     visionModel: trim(process.env.AI_VISION_MODEL) || trim(process.env.AI_MODEL) || defaults.visionModel || 'gpt-4o-mini',
@@ -93,6 +99,12 @@ export const env = {
     url: trim(process.env.TEXT_TO_CAD_URL) || 'http://localhost:8001',
     get enabled(): boolean {
       return Boolean(trim(process.env.TEXT_TO_CAD_URL)) || true; // Enabled by default for local
+    }
+  },
+  fal: {
+    apiKey: trim(process.env.FAL_API_KEY),
+    get enabled(): boolean {
+      return Boolean(trim(process.env.FAL_API_KEY));
     }
   },
   supabase: {

@@ -1,6 +1,6 @@
 import { Grid, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { ModelMetrics, ViewSettings } from '@/types';
@@ -13,8 +13,6 @@ interface PreparedGeometry {
   radius: number;
   metrics: ModelMetrics;
 }
-
-type ControlsLike = { target: THREE.Vector3; update: () => void };
 
 function prepare(geometry: Geometry): PreparedGeometry | null {
   try {
@@ -68,40 +66,53 @@ function CameraRig({
   settings: ViewSettings;
 }) {
   const camera = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as ControlsLike | null;
+  const controls = useThree((state) => state.controls) as { target: THREE.Vector3; update: () => void } | null;
   const size = useThree((state) => state.size);
+  const cameraRef = useRef<THREE.Camera | null>(null);
+
+  // Store camera reference
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera]);
 
   // Reframe whenever the model, the projection or the reset button changes.
   useEffect(() => {
+    // Ensure camera is ready
+    if (!camera || !cameraRef.current) return;
+    
+    const cam = cameraRef.current;
     const target = new THREE.Vector3(...center);
     const distance = Math.max(radius * 2.9, 18);
     const direction = new THREE.Vector3(0.95, -1.25, 0.8).normalize();
 
-    camera.up.set(0, 0, 1);
-    camera.position.copy(target).addScaledVector(direction, distance);
-    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
-      const perspective = camera as THREE.PerspectiveCamera;
+    cam.up.set(0, 0, 1);
+    cam.position.copy(target).addScaledVector(direction, distance);
+    
+    if (cam instanceof THREE.PerspectiveCamera) {
+      const perspective = cam;
       perspective.fov = 32;
       perspective.near = Math.max(distance / 500, 0.05);
       perspective.far = distance * 40;
       perspective.updateProjectionMatrix();
     }
 
-    if (controls) {
-      controls.target.copy(target);
-      controls.update();
+    const ctrl = controls;
+    if (ctrl) {
+      ctrl.target.copy(target);
+      ctrl.update();
     }
-    camera.lookAt(target);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, controls, radius, settings.viewMode, settings.resetToken]);
+    cam.lookAt(target);
+  }, [camera, radius, settings.viewMode, settings.resetToken]);
 
   // Keep the orthographic frustum proportional to the canvas.
   useEffect(() => {
     if (settings.viewMode !== 'orthographic') return;
-    const ortho = camera as THREE.OrthographicCamera;
-    if (!ortho.isOrthographicCamera) return;
+    const cam = cameraRef.current;
+    if (!cam || !(cam instanceof THREE.OrthographicCamera)) return;
+    
     const aspect = size.width / Math.max(size.height, 1);
     const half = Math.max(radius * 1.45, 8);
+    const ortho = cam as THREE.OrthographicCamera;
     ortho.left = -half * aspect;
     ortho.right = half * aspect;
     ortho.top = half;
@@ -143,14 +154,13 @@ function Scene({
     <>
       {/* Professional Studio Lighting */}
       <ambientLight intensity={0.4} />
-      <hemisphereLight args={["#cfe9ff", "#080b0e", 0.6]} />
+      <hemisphereLight intensity={0.6} groundColor="#080b0e" color="#cfe9ff" />
       <directionalLight
         position={[radius * 2, -radius * 2.6, radius * 3.2]}
         intensity={2.4}
         color="#eef8ff"
         castShadow
-        shadow-map-size-width={2048}
-        shadow-map-size-height={2048}
+        shadow-map-size={2048}
         shadow-camera-near={0.1}
         shadow-camera-far={radius * 10}
         shadow-camera-left={-radius * 3}

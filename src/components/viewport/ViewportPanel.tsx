@@ -20,6 +20,7 @@ import type { ModelMetrics, ViewSettings } from '@/types';
 import type { CompilerState } from '@/hooks/useCadCompiler';
 import { cn, formatNumber } from '@/lib/utils';
 import { Viewer } from './Viewer';
+import { ErrorBoundary, ViewportErrorFallback } from '@/components/ui/ErrorBoundary';
 
 interface ViewportPanelProps {
   settings: ViewSettings;
@@ -80,7 +81,9 @@ export function ViewportPanel({
 
   return (
     <div data-viewport className="viewport-grid relative min-h-0 flex-1 overflow-hidden">
-      <Viewer geometry={geometry} coloredGeometry={coloredGeometry} settings={settings} onMetrics={onMetrics} />
+      <ErrorBoundary fallback={<ViewportErrorFallback error={new Error('Viewport error')} resetErrorBoundary={() => {}} />}>
+        <Viewer geometry={geometry} coloredGeometry={coloredGeometry} settings={settings} onMetrics={onMetrics} />
+      </ErrorBoundary>
 
       {/* View Controls */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
