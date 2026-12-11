@@ -23,6 +23,7 @@ import { TEMPLATES, type CadTemplate } from '@/lib/templates';
 import { captureViewport } from '@/lib/thumbnail';
 import { extractImportFilenames } from '@/lib/libraries';
 import { cn } from '@/lib/utils';
+import { PROMPT_TEMPLATES } from '@/lib/promptLibrary';
 import type {
   CadParameter,
   ExportFormat,
@@ -32,12 +33,14 @@ import type {
   ViewSettings,
 } from '@/types';
 
-const EXAMPLE_PROMPTS = [
-  'Create a cylindrical container with a screw-on lid, 80 mm diameter and 100 mm tall.',
-  'Create a mechanical gear with 24 teeth, a 10 mm bore and lightening holes.',
-  'Create a phone stand with an adjustable viewing angle and a cable slot.',
-  'Create a rectangular box with four mounting holes and a 3 mm wall.',
-];
+// Build example prompts from the template library
+const EXAMPLE_PROMPTS = PROMPT_TEMPLATES.slice(0, 8).map(t => {
+  let prompt = t.prompt;
+  t.parameters.forEach(p => {
+    prompt = prompt.replace(new RegExp(`\\{${p.name}\\}`, 'g'), p.example);
+  });
+  return prompt;
+});
 
 const DEFAULT_SETTINGS: ViewSettings = {
   viewMode: 'perspective',
