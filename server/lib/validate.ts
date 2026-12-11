@@ -25,6 +25,24 @@ export function optionalString(value: unknown, field: string, max = 200): string
   return value;
 }
 
+export function requireNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new ValidationError(`${field} must be a valid number.`);
+  }
+  return value;
+}
+
+export function optionalNumber(value: unknown, field: string, max?: number): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new ValidationError(`${field} must be a valid number.`);
+  }
+  if (max !== undefined && value > max) {
+    throw new ValidationError(`${field} must be at most ${max}.`);
+  }
+  return value;
+}
+
 const MAX_CODE_LENGTH = 60_000;
 
 /** Features that could read files, stall the browser or escape the sandbox. */

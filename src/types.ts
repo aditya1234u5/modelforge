@@ -115,3 +115,67 @@ export interface ModelMetrics {
   radius: number;
   triangles: number;
 }
+
+export type MediaJobType = 'image_generation' | 'image_to_cad' | 'mesh_generation';
+export type MediaJobStatus = 'queued' | 'processing' | 'uploading' | 'complete' | 'failed';
+
+export interface MediaJob {
+  id: string;
+  type: MediaJobType;
+  userId: string;
+  projectId: string | null;
+  prompt: string;
+  options: ImageGenerationOptions;
+  inputImages: string[];
+  status: MediaJobStatus;
+  progress: number;
+  statusMessage: string | null;
+  resultUrls: string[] | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  failedAt: string | null;
+}
+
+export interface ImageGenerationOptions {
+  quality: 'fast' | 'quality' | 'ultra';
+  aspectRatio: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+  count: number;
+  seed?: number;
+  model?: string;
+  guidanceScale?: number;
+  numInferenceSteps?: number;
+  safetyChecker?: boolean;
+}
+
+export interface MediaJobProgress {
+  stage: 'queued' | 'processing' | 'uploading' | 'complete' | 'failed';
+  progress: number;
+  message?: string;
+  resultUrls?: string[];
+  error?: string;
+}
+
+export interface QualityTier {
+  id: 'fast' | 'quality' | 'ultra';
+  name: string;
+  description: string;
+  model: string;
+  steps: number;
+  guidance: number;
+  async: boolean;
+  cost: 'low' | 'medium' | 'high';
+}
+
+export interface AspectRatioOption {
+  id: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+  name: string;
+  size: string;
+}
+
+export interface MediaModelsResponse {
+  qualityTiers: QualityTier[];
+  aspectRatios: AspectRatioOption[];
+  maxImages: number;
+}

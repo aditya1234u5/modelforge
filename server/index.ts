@@ -8,6 +8,7 @@ import { AiError } from './lib/ai';
 import { healthRouter } from './routes/health';
 import { aiRouter } from './routes/ai';
 import { projectsRouter } from './routes/projects';
+import { mediaRouter } from './routes/media';
 import { ValidationError } from './lib/validate';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +45,7 @@ app.use('/api', (req, res, next) => {
 app.use('/api/health', healthRouter);
 app.use('/api/ai', aiRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/media', mediaRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Unknown API route.', code: 'not_found' });

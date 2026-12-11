@@ -2,6 +2,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthDialog } from '@/components/auth/AuthDialog';
 import { ImageToCadDialog } from '@/components/image/ImageToCadDialog';
+import { ImageGeneratorDialog } from '@/components/ai/ImageGeneratorDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { Topbar } from '@/components/layout/Topbar';
@@ -91,6 +92,15 @@ function Workspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
+  const [imageGenOpen, setImageGenOpen] = useState(false);
+
+  const openImageGenerator = useCallback(() => {
+    if (!auth.user) {
+      setAuthOpen(true);
+      return;
+    }
+    setImageGenOpen(true);
+  }, [auth.user]);
 
   // Undo/Redo history
   const [history, setHistory] = useState<string[]>([INITIAL_TEMPLATE.code]);
@@ -671,6 +681,7 @@ function Workspace() {
                 }
                 setImageOpen(true);
               }}
+              onOpenImageGenerator={openImageGenerator}
               examples={EXAMPLE_PROMPTS}
               showExamples={!code.trim()}
               aiConfigured={auth.health?.ai.configured ?? true}
@@ -741,6 +752,11 @@ function Workspace() {
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
 
       <ImageToCadDialog open={imageOpen} onOpenChange={setImageOpen} onGenerated={applyGenerated} />
+
+      <ImageGeneratorDialog open={imageGenOpen} onOpenChange={setImageGenOpen} projectId={projectId ?? undefined} onImagesGenerated={urls => {
+        // Could apply as texture or just notify
+        console.log('Generated images:', urls);
+      }} />
     </div>
   );
 }

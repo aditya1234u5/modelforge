@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, ChevronRight, ImagePlus, Loader2, Settings2, Sparkles, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, ImagePlus, Loader2, Settings2, Sparkles, Wand2, X, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
@@ -14,6 +14,7 @@ export interface PromptDockProps {
   onDismissError: () => void;
   onOpenSettings: () => void;
   onOpenImage: () => void;
+  onOpenImageGenerator?: () => void;
   examples: string[];
   showExamples: boolean;
   aiConfigured: boolean;
@@ -29,6 +30,7 @@ export function PromptDock({
   onDismissError,
   onOpenSettings,
   onOpenImage,
+  onOpenImageGenerator,
   examples,
   showExamples,
   aiConfigured,
@@ -93,6 +95,13 @@ export function PromptDock({
                 <ImagePlus className="h-4 w-4" />
               </Button>
             </Hint>
+            {onOpenImageGenerator && (
+              <Hint label="Generate AI images (FAL.ai Flux)">
+                <Button size="icon" variant="ghost" onClick={onOpenImageGenerator} aria-label="Generate AI images">
+                  <Zap className="h-4 w-4" />
+                </Button>
+              </Hint>
+            )}
             <Button onClick={submit} disabled={!prompt.trim() || generating} className="gap-1.5 btn-primary">
               {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
               {generating ? 'Generating' : 'Generate'}

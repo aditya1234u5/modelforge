@@ -103,4 +103,18 @@ export const api = {
   ) => request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
   deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: 'DELETE' }),
+
+  // Generic methods for media jobs
+  get: <T>(path: string, options?: { params?: Record<string, string | number | boolean> }) => {
+    const query = options?.params ? '?' + new URLSearchParams(
+      Object.entries(options.params).reduce((acc, [k, v]) => {
+        acc[k] = String(v);
+        return acc;
+      }, {} as Record<string, string>)
+    ).toString() : '';
+    return request<T>(`/media${path}${query}`);
+  },
+
+  post: <T>(path: string, body?: unknown) =>
+    request<T>(`/media${path}`, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
 };
