@@ -91,12 +91,22 @@ function triangleCount(stl: Uint8Array): number {
   return fits ? declared : Math.max(0, Math.floor((stl.byteLength - 84) / 50));
 }
 
+/**
+ * Write mesh files to the OpenSCAD filesystem before compilation.
+ */
+async function writeMeshFiles(instance: any, meshFiles: Map<string, Uint8Array>): Promise<void> {
+  for (const [filename, content] of meshFiles) {
+    instance.FS.writeFile(filename, content);
+  }
+}
+
 async function compile(request: CompileRequest): Promise<void> {
   const startedAt = performance.now();
   const logBuffer: string[] = [];
   const isDxf = request.format === 'dxf';
+  const isOff = request.format === 'off';
   const source = isDxf ? wrapForProjection(request.code) : request.code;
-  const outputPath = isDxf ? '/out.dxf' : '/out.stl';
+  const outputPath = isDxf ? '/out.dxf' : isOff ? '/out.off' : '/out.stl';
 
   try {
     const module = await loadEngine();
@@ -113,11 +123,22 @@ async function compile(request: CompileRequest): Promise<void> {
       },
     });
 
+    // Write mesh files if provided
+    if (request.meshFiles && request.meshFiles.size > 0) {
+      await writeMeshFiles(instance, request.meshFiles);
+    }
+
     instance.FS.writeFile('/input.scad', source);
 
-    const args = isDxf
-      ? ['/input.scad', '-o', outputPath]
-      : ['/input.scad', '--backend', 'Manifold', '--export-format', 'binstl', '-o', outputPath];
+    let args: string[];
+    if (isDxf) {
+      args = ['/input.scad', '-o', outputPath];
+    } else if (isOff) {
+      // OFF export for colored meshes
+      args = ['/input.scad', '-o', outputPath];
+    } else {
+      args = ['/input.scad', '--backend', 'Manifold', '--export-format', 'binstl', '-o', outputPath];
+    }
 
     let exitCode = 0;
     try {
@@ -156,7 +177,7 @@ async function compile(request: CompileRequest): Promise<void> {
         format: request.format,
         output: bytes,
         durationMs: Math.round(performance.now() - startedAt),
-        triangleCount: isDxf ? 0 : triangleCount(bytes),
+        triangleCount: isDxf || isOff ? 0 : triangleCount(bytes),
         logs,
       },
       [bytes.buffer as ArrayBuffer],

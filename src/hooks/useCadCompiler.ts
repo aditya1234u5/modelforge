@@ -51,7 +51,11 @@ function ensureWorker(): Worker {
 }
 
 /** Runs one compile in the worker. Rejects only on transport/timeout failures. */
-export function compileScad(code: string, format: CompileFormat): Promise<CompileResponse> {
+export function compileScad(
+  code: string,
+  format: CompileFormat,
+  meshFiles?: Map<string, Uint8Array>
+): Promise<CompileResponse> {
   const active = ensureWorker();
   const id = ++sequence;
 
@@ -63,7 +67,7 @@ export function compileScad(code: string, format: CompileFormat): Promise<Compil
     pending.set(id, { resolve, reject, timer });
 
     try {
-      active.postMessage({ id, code, format });
+      active.postMessage({ id, code, format, meshFiles });
     } catch (error) {
       window.clearTimeout(timer);
       pending.delete(id);
@@ -77,12 +81,18 @@ export interface Geometry {
   version: number;
 }
 
+export interface ColoredGeometry {
+  offText: string;
+  version: number;
+}
+
 export interface CompilerState {
   status: 'idle' | 'compiling' | 'ready' | 'error';
   error: string | null;
   logs: string[];
   metrics: { triangles: number; bytes: number; durationMs: number } | null;
   geometry: Geometry | null;
+  coloredGeometry: ColoredGeometry | null;
 }
 
 const INITIAL: CompilerState = {
@@ -91,6 +101,7 @@ const INITIAL: CompilerState = {
   logs: [],
   metrics: null,
   geometry: null,
+  coloredGeometry: null,
 };
 
 export function useCadCompiler() {
@@ -99,14 +110,18 @@ export function useCadCompiler() {
   const requestRef = useRef(0);
 
   const compile = useCallback(
-    async (code: string, format: CompileFormat = 'stl', options: { silent?: boolean } = {}) => {
+    async (
+      code: string,
+      format: CompileFormat = 'stl',
+      options: { silent?: boolean; meshFiles?: Map<string, Uint8Array> } = {}
+    ) => {
       const requestId = ++requestRef.current;
       if (!options.silent) {
         setState((current) => ({ ...current, status: 'compiling', error: null }));
       }
 
       try {
-        const response = await compileScad(code, format);
+        const response = await compileScad(code, format, options.meshFiles);
         if (requestId !== requestRef.current && !options.silent) return response;
 
         if (!options.silent) {
@@ -124,6 +139,10 @@ export function useCadCompiler() {
               geometry:
                 format === 'stl'
                   ? { bytes: response.output, version: versionRef.current }
+                  : null,
+              coloredGeometry:
+                format === 'off'
+                  ? { offText: new TextDecoder().decode(response.output), version: versionRef.current }
                   : null,
             });
           } else {

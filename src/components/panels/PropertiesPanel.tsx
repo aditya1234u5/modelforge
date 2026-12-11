@@ -1,4 +1,4 @@
-import { Box, Download, FileCode2, History, Layers, Loader2, RotateCcw, Ruler } from 'lucide-react';
+import { Box, Download, FileCode2, History, Layers, Loader2, Palette, RotateCcw, Ruler } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -214,6 +214,17 @@ export function PropertiesPanel({
             variant="subtle"
             size="sm"
             className="justify-start"
+            disabled={Boolean(exporting) || compiler.status !== 'ready'}
+            onClick={() => onExport('off')}
+          >
+            {exporting === 'off' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Palette className="h-3.5 w-3.5" />}
+            Colored Mesh · OFF
+            <span className="ml-auto text-2xs text-muted-foreground">per-face colors</span>
+          </Button>
+          <Button
+            variant="subtle"
+            size="sm"
+            className="justify-start"
             disabled={Boolean(exporting)}
             onClick={() => onExport('scad')}
           >
@@ -234,7 +245,7 @@ export function PropertiesPanel({
           </Button>
         </div>
         <p className="mt-2 text-2xs leading-relaxed text-muted-foreground/60">
-          DXF is a top-down projection of the solid. Slice-based manufacturing drawings are not generated.
+          DXF is a top-down projection of the solid. OFF preserves per-face colors from OpenSCAD color().
         </p>
       </Section>
     </div>

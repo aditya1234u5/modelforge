@@ -11,6 +11,7 @@ import {
   Ruler,
   Scan,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ interface ViewportPanelProps {
   onMetrics: (metrics: ModelMetrics | null) => void;
   onOpenPrompt: () => void;
   hasCode: boolean;
+  onFixError?: (error: string) => void;
 }
 
 function ToolButton({
@@ -68,15 +70,17 @@ export function ViewportPanel({
   onMetrics,
   onOpenPrompt,
   hasCode,
+  onFixError,
 }: ViewportPanelProps) {
   const [showLogs, setShowLogs] = useState(false);
   const geometry = compiler.geometry;
+  const coloredGeometry = compiler.coloredGeometry;
   const busy = compiler.status === 'compiling';
   const error = compiler.status === 'error' ? compiler.error : null;
 
   return (
     <div data-viewport className="viewport-grid relative min-h-0 flex-1 overflow-hidden">
-      <Viewer geometry={geometry} settings={settings} onMetrics={onMetrics} />
+      <Viewer geometry={geometry} coloredGeometry={coloredGeometry} settings={settings} onMetrics={onMetrics} />
 
       {/* projection + display controls */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
@@ -214,6 +218,18 @@ export function ViewportPanel({
               <pre className="max-h-40 overflow-auto border-t border-destructive/20 bg-black/40 px-3 py-2 text-2xs leading-relaxed text-muted-foreground">
                 {compiler.logs.slice(-12).join('\n')}
               </pre>
+            )}
+            {onFixError && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full group relative flex items-center gap-2 rounded-lg border bg-gradient-to-br from-destructive/20 to-transparent p-3 border-destructive/30 text-destructive-foreground"
+                onClick={() => onFixError(error)}
+              >
+                <div className="absolute inset-0 rounded-lg bg-gradient-to-br from-destructive/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                <Wrench className="h-4 w-4 transition-transform duration-300 group-hover:rotate-12" />
+                <span className="relative text-sm font-medium">Fix with AI</span>
+              </Button>
             )}
           </div>
         </div>

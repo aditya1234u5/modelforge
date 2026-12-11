@@ -1,12 +1,14 @@
 /** Shared domain types (frontend + worker + server contracts). */
 
-export type ExportFormat = 'stl' | 'dxf' | 'scad';
-export type CompileFormat = 'stl' | 'dxf';
+export type ExportFormat = 'stl' | 'dxf' | 'scad' | 'off';
+export type CompileFormat = 'stl' | 'dxf' | 'off';
 
 export interface CompileRequest {
   id: number;
   code: string;
   format: CompileFormat;
+  /** Mesh files to write to the OpenSCAD filesystem before compilation (for import()) */
+  meshFiles?: Map<string, Uint8Array>;
 }
 
 export interface CompileSuccess {

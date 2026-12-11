@@ -4,7 +4,8 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { ModelMetrics, ViewSettings } from '@/types';
-import type { Geometry } from '@/hooks/useCadCompiler';
+import type { Geometry, ColoredGeometry } from '@/hooks/useCadCompiler';
+import { buildColoredGroupFromOff, disposeColoredGroup } from '@/lib/coloredOffMesh';
 
 interface PreparedGeometry {
   geometry: THREE.BufferGeometry;
@@ -115,37 +116,44 @@ function CameraRig({
 
 function Scene({
   prepared,
+  coloredGroup,
   settings,
 }: {
-  prepared: PreparedGeometry;
+  prepared: PreparedGeometry | null;
+  coloredGroup: THREE.Group | null;
   settings: ViewSettings;
 }) {
   const axes = useMemo(() => {
-    const helper = new THREE.AxesHelper(Math.max(prepared.radius * 0.7, 6));
+    const radius = prepared?.radius ?? 40;
+    const helper = new THREE.AxesHelper(Math.max(radius * 0.7, 6));
     helper.setColors(new THREE.Color('#f87171'), new THREE.Color('#4ade80'), new THREE.Color('#60a5fa'));
     return helper;
-  }, [prepared.radius]);
+  }, [prepared?.radius]);
 
   useEffect(() => () => axes.dispose(), [axes]);
 
-  const cell = Math.max(Math.round(prepared.radius / 4), 1);
-  const extent = Math.max(prepared.radius * 18, 120);
+  const cell = Math.max(Math.round((prepared?.radius ?? 40) / 4), 1);
+  const extent = Math.max((prepared?.radius ?? 40) * 18, 120);
+
+  // Calculate radius for camera from either prepared geometry or colored group
+  const radius = prepared?.radius ?? 40;
+  const center = prepared?.center ?? [0, 0, 0];
 
   return (
     <>
       <ambientLight intensity={0.65} />
       <hemisphereLight args={['#cfe9ff', '#080b0e', 0.55]} />
       <directionalLight
-        position={[prepared.radius * 2, -prepared.radius * 2.6, prepared.radius * 3.2]}
+        position={[radius * 2, -radius * 2.6, radius * 3.2]}
         intensity={2.4}
         color="#eef8ff"
       />
       <directionalLight
-        position={[-prepared.radius * 2.6, prepared.radius * 1.6, prepared.radius * 1.4]}
+        position={[-radius * 2.6, radius * 1.6, radius * 1.4]}
         intensity={0.75}
         color="#7dd3fc"
       />
-      <directionalLight position={[0, prepared.radius, -prepared.radius * 2]} intensity={0.45} color="#99f6e4" />
+      <directionalLight position={[0, radius, -radius * 2]} intensity={0.45} color="#99f6e4" />
 
       {settings.showGrid && (
         <Grid
@@ -166,18 +174,22 @@ function Scene({
 
       {settings.showAxes && <primitive object={axes} />}
 
-      <mesh geometry={prepared.geometry} castShadow receiveShadow>
-        <meshStandardMaterial
-          color={settings.color}
-          metalness={settings.metalness}
-          roughness={settings.roughness}
-          wireframe={settings.wireframe}
-          flatShading={settings.flatShading}
-          envMapIntensity={0.8}
-        />
-      </mesh>
+      {coloredGroup ? (
+        <primitive object={coloredGroup} />
+      ) : prepared ? (
+        <mesh geometry={prepared.geometry} castShadow receiveShadow>
+          <meshStandardMaterial
+            color={settings.color}
+            metalness={settings.metalness}
+            roughness={settings.roughness}
+            wireframe={settings.wireframe}
+            flatShading={settings.flatShading}
+            envMapIntensity={0.8}
+          />
+        </mesh>
+      ) : null}
 
-      <CameraRig radius={prepared.radius} center={prepared.center} settings={settings} />
+      <CameraRig radius={radius} center={center} settings={settings} />
       <OrbitControls
         makeDefault
         enableDamping
@@ -185,8 +197,8 @@ function Scene({
         rotateSpeed={0.85}
         zoomSpeed={0.9}
         panSpeed={0.9}
-        minDistance={Math.max(prepared.radius * 0.3, 1)}
-        maxDistance={prepared.radius * 24}
+        minDistance={Math.max(radius * 0.3, 1)}
+        maxDistance={radius * 24}
         screenSpacePanning
       />
 
@@ -201,19 +213,25 @@ function Scene({
 
 export interface ViewerProps {
   geometry: Geometry | null;
+  coloredGeometry: ColoredGeometry | null;
   settings: ViewSettings;
   onMetrics: (metrics: ModelMetrics | null) => void;
 }
 
-export function Viewer({ geometry, settings, onMetrics }: ViewerProps) {
+export function Viewer({ geometry, coloredGeometry, settings, onMetrics }: ViewerProps) {
   const prepared = useMemo(() => (geometry ? prepare(geometry) : null), [geometry?.version]);
+  const group = useMemo(
+    () => (coloredGeometry ? buildColoredGroupFromOff(coloredGeometry.offText) : null),
+    [coloredGeometry?.version]
+  );
 
   useEffect(() => {
     onMetrics(prepared?.metrics ?? null);
     return () => {
       prepared?.geometry.dispose();
+      if (group) disposeColoredGroup(group);
     };
-  }, [prepared, onMetrics]);
+  }, [prepared, group, onMetrics]);
 
   return (
     <Canvas
@@ -223,8 +241,8 @@ export function Viewer({ geometry, settings, onMetrics }: ViewerProps) {
       camera={{ fov: 32, near: 0.1, far: 40_000, position: [140, -180, 130], up: [0, 0, 1] }}
       className="!absolute inset-0"
     >
-      {prepared ? (
-        <Scene prepared={prepared} settings={settings} />
+      {prepared || group ? (
+        <Scene prepared={prepared} coloredGroup={group} settings={settings} />
       ) : (
         <>
           <ambientLight intensity={0.8} />

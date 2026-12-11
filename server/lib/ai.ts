@@ -30,10 +30,16 @@ interface ChatCompletionResponse {
   error?: { message?: string; type?: string; code?: string };
 }
 
+// Anthropic-specific response format
+interface AnthropicResponse {
+  content?: Array<{ type: string; text: string }>;
+  error?: { message?: string; type?: string };
+}
+
 export function aiStatus() {
   return {
     configured: Boolean(env.ai.apiKey),
-    provider: new URL(env.ai.baseUrl).host,
+    provider: env.ai.name,
     model: env.ai.model,
     visionModel: env.ai.visionModel,
   };
@@ -48,7 +54,14 @@ function readContent(choice: { message?: { content?: unknown } }): string {
   return '';
 }
 
-async function chat(messages: ChatMessage[], model: string): Promise<string> {
+function readAnthropicContent(response: AnthropicResponse): string {
+  if (response.content && Array.isArray(response.content)) {
+    return response.content.map((c) => c.text).join('\n');
+  }
+  return '';
+}
+
+async function chatOpenAI(messages: ChatMessage[], model: string): Promise<string> {
   if (!env.ai.apiKey) {
     throw new AiError(
       'AI generation is not configured. Add AI_API_KEY to .env (see .env.example) and restart the server.',
@@ -138,6 +151,105 @@ async function chat(messages: ChatMessage[], model: string): Promise<string> {
     );
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function chatAnthropic(messages: ChatMessage[], model: string): Promise<string> {
+  if (!env.ai.apiKey) {
+    throw new AiError(
+      'AI generation is not configured. Add ANTHROPIC_API_KEY to .env and restart the server.',
+      503,
+      'ai_not_configured',
+    );
+  }
+
+  // Convert messages to Anthropic format
+  const systemMessage = messages.find((m) => m.role === 'system');
+  const userMessages = messages.filter((m) => m.role === 'user');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), env.ai.timeoutMs);
+
+  try {
+    const response = await fetch(`${env.ai.baseUrl}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': env.ai.apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: env.ai.maxTokens,
+        temperature: 0.2,
+        system: systemMessage ? (typeof systemMessage.content === 'string' ? systemMessage.content : '') : undefined,
+        messages: userMessages.map((m) => ({
+          role: 'user',
+          content: typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image', source: { type: 'base64', media_type: 'image/png', data: p.image_url.url.split(',')[1] } })),
+        })),
+      }),
+      signal: controller.signal,
+    });
+
+    const text = await response.text();
+
+    if (!response.ok) {
+      let detail = text.slice(0, 400);
+      try {
+        const parsed = JSON.parse(text) as AnthropicResponse;
+        detail = parsed.error?.message ?? detail;
+      } catch {
+        /* keep raw text */
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new AiError('The AI provider rejected the API key. Check ANTHROPIC_API_KEY.', 502, 'ai_auth');
+      }
+      if (response.status === 429) {
+        throw new AiError('The AI provider is rate limiting requests. Try again shortly.', 429, 'ai_rate_limit');
+      }
+      throw new AiError(`AI provider error (${response.status}): ${detail}`, 502, 'ai_provider');
+    }
+
+    let payload: AnthropicResponse;
+    try {
+      payload = JSON.parse(text) as AnthropicResponse;
+    } catch {
+      throw new AiError('The AI provider returned an unreadable response.', 502, 'ai_invalid_response');
+    }
+
+    if (payload.error?.message) {
+      throw new AiError(`AI provider error: ${payload.error.message}`, 502, 'ai_provider');
+    }
+
+    const content = readAnthropicContent(payload);
+    if (!content.trim()) throw new AiError('The AI returned an empty message.', 502, 'ai_empty');
+    return content;
+  } catch (error) {
+    if (error instanceof AiError) throw error;
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new AiError('The AI request timed out. Try a simpler description.', 504, 'ai_timeout');
+    }
+    throw new AiError(
+      `Could not reach the AI provider: ${error instanceof Error ? error.message : 'unknown error'}`,
+      502,
+      'ai_unreachable',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function chat(messages: ChatMessage[], model: string): Promise<string> {
+  switch (env.ai.name) {
+    case 'anthropic':
+      return chatAnthropic(messages, model);
+    case 'openai':
+    case 'google':
+    case 'openrouter':
+    case 'deepseek':
+    case 'custom':
+    default:
+      return chatOpenAI(messages, model);
   }
 }
 

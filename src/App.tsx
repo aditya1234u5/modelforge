@@ -21,6 +21,7 @@ import { downloadBytes, downloadText, safeFileName } from '@/lib/download';
 import { extractParameters, updateParameter } from '@/lib/parameters';
 import { TEMPLATES, type CadTemplate } from '@/lib/templates';
 import { captureViewport } from '@/lib/thumbnail';
+import { extractImportFilenames } from '@/lib/libraries';
 import { cn } from '@/lib/utils';
 import type {
   CadParameter,
@@ -90,9 +91,33 @@ function Workspace() {
 
   const codeRef = useRef(code);
   const lastCompiled = useRef('');
+  const meshFilesRef = useRef<Map<string, Uint8Array>>(new Map());
 
   useEffect(() => {
     codeRef.current = code;
+  }, [code]);
+
+  // Load mesh files referenced by import() statements
+  useEffect(() => {
+    const filenames = extractImportFilenames(code);
+    const loadedFiles = new Map<string, Uint8Array>();
+
+    const loadFiles = async () => {
+      for (const filename of filenames) {
+        try {
+          const response = await fetch(`/meshes/${filename}`);
+          if (response.ok) {
+            const arrayBuffer = await response.arrayBuffer();
+            loadedFiles.set(filename, new Uint8Array(arrayBuffer));
+          }
+        } catch {
+          // Ignore missing files
+        }
+      }
+      meshFilesRef.current = loadedFiles;
+    };
+
+    loadFiles();
   }, [code]);
 
   const parameters = useMemo(() => extractParameters(code), [code]);
@@ -107,7 +132,7 @@ function Workspace() {
       const next = value ?? codeRef.current;
       if (!next.trim()) return;
       lastCompiled.current = next;
-      void compile(next);
+      void compile(next, 'stl', { meshFiles: meshFilesRef.current });
     },
     [compile],
   );
@@ -121,7 +146,7 @@ function Workspace() {
     if (lastCompiled.current === code) return;
     const timer = window.setTimeout(() => {
       lastCompiled.current = code;
-      void compile(code);
+      void compile(code, 'stl', { meshFiles: meshFilesRef.current });
     }, 220);
     return () => window.clearTimeout(timer);
   }, [code, compile, resetCompiler]);
@@ -178,6 +203,27 @@ function Workspace() {
       setGenerating(false);
     }
   }, [applyGenerated, auth.user, code, generating, prompt, toast]);
+
+  const handleFixError = useCallback(async (error: string) => {
+    if (!auth.user) {
+      setAuthOpen(true);
+      return;
+    }
+    setGenerating(true);
+    try {
+      const result = await api.generate(
+        `Fix this OpenSCAD compilation error: ${error}\n\nCurrent code:\n${code}`,
+        code,
+      );
+      applyGenerated(result);
+      toast({ title: 'Fix applied', description: 'The model has been regenerated with the fix.', tone: 'success' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Fix failed.';
+      toast({ title: 'Fix failed', description: message, tone: 'error' });
+    } finally {
+      setGenerating(false);
+    }
+  }, [applyGenerated, auth.user, code, toast]);
 
   const refreshVersions = useCallback(async (id: string) => {
     try {
@@ -379,7 +425,20 @@ function Workspace() {
           toast({ title: 'SCAD exported', description: `${base}.scad`, tone: 'success' });
           return;
         }
-        const response = await compile(code, format, { silent: true });
+        if (format === 'off') {
+          const response = await compile(code, 'off', { silent: true, meshFiles: meshFilesRef.current });
+          if (!response || !response.ok) {
+            throw new Error(response?.error ?? 'The model could not be compiled for export.');
+          }
+          downloadBytes(`${base}.off`, response.output, 'application/octet-stream');
+          toast({
+            title: 'OFF exported',
+            description: `${base}.off · ${(response.output.byteLength / 1024).toFixed(1)} KB`,
+            tone: 'success',
+          });
+          return;
+        }
+        const response = await compile(code, format, { silent: true, meshFiles: meshFilesRef.current });
         if (!response || !response.ok) {
           throw new Error(response?.error ?? 'The model could not be compiled for export.');
         }
@@ -542,6 +601,7 @@ function Workspace() {
                 document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe the model to generate"]')?.focus();
               }}
               hasCode={Boolean(code.trim())}
+              onFixError={handleFixError}
             />
 
             <PromptDock
