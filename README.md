@@ -40,6 +40,14 @@ When compilation fails, a "Fix with AI" button appears in the error panel. Click
 ### Multi-Provider AI Support
 Supports OpenAI, Anthropic (Claude), Google (Gemini), OpenRouter, DeepSeek, and custom OpenAI-compatible endpoints. Configure via `AI_PROVIDER` in `.env`.
 
+### GenCAD Integration (MIT) — Image-to-CAD
+**Experimental:** Use [GenCAD](https://github.com/ferdous-alam/GenCAD) from MIT for image-to-CAD generation. GenCAD is a research model that generates **parametric CAD command sequences** (not just meshes) using transformer-based contrastive learning and diffusion priors.
+
+- Generates full CAD programs with parameter history
+- Uses B-rep (Boundary Representation) for true CAD accuracy
+- Runs as a separate Docker microservice (requires GPU)
+- Enable with `GENCAD_URL` in `.env`
+
 ## Requirements
 
 - Node.js 20+
@@ -48,13 +56,43 @@ Supports OpenAI, Anthropic (Claude), Google (Gemini), OpenRouter, DeepSeek, and 
 
 ## Install
 
+### Option 1: Local Development (Recommended)
 ```bash
 npm install          # postinstall copies openscad.wasm into public/
 cp .env.example .env # then edit .env (AI key and/or Supabase keys)
 npm run dev          # API on http://127.0.0.1:8787, UI on http://127.0.0.1:5180
 ```
 
+### Option 2: Docker (Production + GenCAD)
+```bash
+# Build and start ModelForge + GenCAD
+docker-compose up -d --build
+
+# Check logs
+docker-compose logs -f
+```
+
 Open <http://127.0.0.1:5180>. Without any keys the app still runs: the CAD engine, templates, sliders, editor, exports and project storage all work locally; only generation is disabled and the UI says so.
+
+### GenCAD Setup (for Image-to-CAD)
+```bash
+# Build GenCAD service
+cd gencad-service
+docker build -t gencad:latest .
+
+# Download checkpoints (~7GB, first run only)
+docker run --rm -it --gpus all \
+  -v $(pwd)/data:/app/data \
+  gencad:latest /app/download_checkpoints.sh
+
+# Run GenCAD service
+docker run -d --gpus all \
+  -p 8000:8000 \
+  -v $(pwd)/data:/app/data \
+  --name gencad \
+  gencad:latest
+```
+Then add `GENCAD_URL=http://localhost:8000` to `.env` and restart ModelForge API.
 
 ## Configuring AI generation
 
@@ -121,6 +159,12 @@ AI_BASE_URL=http://127.0.0.1:11434/v1
 AI_MODEL=llama3.1
 AI_VISION_MODEL=llama3.1
 ```
+
+### GenCAD (MIT) — Image-to-CAD (Experimental)
+```ini
+GENCAD_URL=http://localhost:8000
+```
+Requires separate Docker service with GPU. See [gencad-service/README.md](gencad-service/README.md) for setup.
 
 Restart the API after editing `.env`. If the key is missing, `POST /api/ai/generate` returns `503` with a setup hint.
 

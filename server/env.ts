@@ -83,6 +83,12 @@ export const env = {
   port: num(process.env.PORT, 8787),
   appOrigin: trim(process.env.APP_ORIGIN) || 'http://127.0.0.1:5180',
   ai: getProviderConfig(),
+  gencad: {
+    url: trim(process.env.GENCAD_URL) || 'http://localhost:8000',
+    get enabled(): boolean {
+      return Boolean(trim(process.env.GENCAD_URL)) || true; // Enabled by default for local
+    }
+  },
   supabase: {
     url: supabaseUrl,
     anonKey: trim(process.env.SUPABASE_ANON_KEY),

@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  # ModelForge API + Web
+  modelforge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8787:8787"  # API
+      - "5180:5180"  # Web (dev mode)
+    environment:
+      - NODE_ENV=production
+      - PORT=8787
+      - APP_ORIGIN=http://localhost:5180
+      - AI_PROVIDER=${AI_PROVIDER:-google}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - AI_MODEL=${AI_MODEL:-gemini-1.5-flash}
+      - AI_VISION_MODEL=${AI_VISION_MODEL:-gemini-1.5-flash}
+      - AI_JSON_MODE=true
+      - GENCAD_URL=http://gencad:8000
+    depends_on:
+      - gencad
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  # GenCAD Microservice (MIT)
+  gencad:
+    build:
+      context: ./gencad-service
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - ./gencad-service/data:/app/data
+      - ./gencad-service/results:/app/results
+    restart: unless-stopped
+    # Health check ensures ModelForge waits for GenCAD
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  gencad_data:
+  gencad_results:
