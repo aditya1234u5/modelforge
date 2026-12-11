@@ -89,6 +89,12 @@ export const env = {
       return Boolean(trim(process.env.GENCAD_URL)) || true; // Enabled by default for local
     }
   },
+  textToCad: {
+    url: trim(process.env.TEXT_TO_CAD_URL) || 'http://localhost:8001',
+    get enabled(): boolean {
+      return Boolean(trim(process.env.TEXT_TO_CAD_URL)) || true; // Enabled by default for local
+    }
+  },
   supabase: {
     url: supabaseUrl,
     anonKey: trim(process.env.SUPABASE_ANON_KEY),

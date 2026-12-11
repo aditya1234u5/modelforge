@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  # text-to-cad Service
+  text-to-cad:
+    build:
+      context: ./text-to-cad-service
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - CAD_BINARY=cad
+      - CAD_MODELS_DIR=/app/models
+      - CAD_TEMP_DIR=/tmp/text-to-cad
+      - MODELFOGE_API_URL=http://modelforge:8787
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - text-to-cad-models:/app/models
+      - text-to-cad-temp:/tmp/text-to-cad
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  # ModelForge API + Web
+  modelforge:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "8787:8787"
+      - "5180:5180"
+    environment:
+      - NODE_ENV=production
+      - PORT=8787
+      - APP_ORIGIN=http://localhost:5180
+      - AI_PROVIDER=google
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - AI_MODEL=gemini-3.5-flash-lite
+      - AI_VISION_MODEL=gemini-3.5-flash-lite
+      - AI_JSON_MODE=true
+      - GENCAD_URL=http://text-to-cad:8001
+    depends_on:
+      text-to-cad:
+        condition: service_healthy
+    volumes:
+      - modelforge-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  text-to-cad-models:
+  text-to-cad-temp:
+  modelforge-data:

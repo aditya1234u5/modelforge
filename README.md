@@ -48,6 +48,20 @@ Supports OpenAI, Anthropic (Claude), Google (Gemini), OpenRouter, DeepSeek, and 
 - Runs as a separate Docker microservice (requires GPU)
 - Enable with `GENCAD_URL` in `.env`
 
+### text-to-cad Integration (earthtojake/text-to-cad) — Advanced CAD
+**Experimental:** Use [text-to-cad](https://github.com/earthtojake/text-to-cad) for advanced CAD generation with build123d + OpenCASCADE. Provides true B-rep CAD with manufacturing analysis, FEA, PCB design, and more.
+
+- True B-rep CAD (STEP, STL, 3MF, GLB) via build123d + OpenCASCADE
+- Manufacturing checks (machining, molding, bending, 3D printing)
+- FEA stress analysis with CalculiX
+- Engineering drawings (PDF with dimensions)
+- PCB design (KiCad schematics/boards)
+- 3D printing slicing (OrcaSlicer + Bambu)
+- Photoreal renders (Blender)
+- Robot descriptions (URDF/MJCF)
+- SendCutSend manufacturing checks
+- Enable with `TEXT_TO_CAD_URL` in `.env`
+
 ## Requirements
 
 - Node.js 20+
@@ -93,6 +107,21 @@ docker run -d --gpus all \
   gencad:latest
 ```
 Then add `GENCAD_URL=http://localhost:8000` to `.env` and restart ModelForge API.
+
+### text-to-cad Setup (for Advanced CAD)
+```bash
+# Build text-to-cad service
+cd text-to-cad-service
+docker build -t text-to-cad:latest .
+
+# Run text-to-cad service (requires GPU)
+docker run -d --gpus all \
+  -p 8001:8001 \
+  -v $(pwd)/data:/app/models \
+  --name text-to-cad \
+  text-to-cad:latest
+```
+Then add `TEXT_TO_CAD_URL=http://localhost:8001` to `.env` and restart ModelForge API.
 
 ## Configuring AI generation
 
@@ -165,6 +194,23 @@ AI_VISION_MODEL=llama3.1
 GENCAD_URL=http://localhost:8000
 ```
 Requires separate Docker service with GPU. See [gencad-service/README.md](gencad-service/README.md) for setup.
+
+### text-to-cad (earthtojake/text-to-cad) — Advanced CAD (Experimental)
+```ini
+TEXT_TO_CAD_URL=http://localhost:8001
+```
+Requires separate Docker service with GPU. See [text-to-cad-service/README.md](text-to-cad-service/README.md) for setup.
+
+Enables advanced CAD features:
+- True B-rep CAD (STEP, STL, 3MF, GLB) via build123d + OpenCASCADE
+- Manufacturing checks (machining, molding, bending, 3D printing)
+- FEA stress analysis with CalculiX
+- Engineering drawings (PDF with dimensions)
+- PCB design (KiCad schematics/boards)
+- 3D printing slicing (OrcaSlicer + Bambu)
+- Photoreal renders (Blender)
+- Robot descriptions (URDF/MJCF)
+- SendCutSend manufacturing checks
 
 Restart the API after editing `.env`. If the key is missing, `POST /api/ai/generate` returns `503` with a setup hint.
 
