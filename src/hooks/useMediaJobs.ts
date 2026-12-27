@@ -16,7 +16,7 @@ export function useMediaJobs({ autoFetch = true, limit = 20 }: UseMediaJobsOptio
     setLoading(true);
     setError(null);
     try {
-      const response = await api.get<{ jobs: MediaJob[] }>('/media/jobs', { params: { limit } });
+      const response = await api.get<{ jobs: MediaJob[] }>('/jobs', { params: { limit } });
       setJobs(response.jobs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch jobs');
@@ -44,7 +44,7 @@ export function useGenerateImage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.post<{ jobId: string }>('/media/generate-image', {
+      const response = await api.post<{ jobId: string }>('/generate-image', {
         prompt,
         options,
         projectId,
@@ -73,7 +73,7 @@ export function useGenerateImageSync() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.post<{ urls: string[] }>('/media/generate-image-sync', {
+      const response = await api.post<{ urls: string[] }>('/generate-image-sync', {
         prompt,
         options,
       });
@@ -147,7 +147,7 @@ export function useMediaModels() {
 
   useEffect(() => {
     let mounted = true;
-    api.get<MediaModelsResponse>('/media/models')
+    api.get<MediaModelsResponse>('/models')
       .then(res => { if (mounted) setModels(res); })
       .catch(err => { if (mounted) setError(err instanceof Error ? err.message : 'Failed to load models'); })
       .finally(() => { if (mounted) setLoading(false); });
@@ -165,7 +165,7 @@ export function useCancelJob() {
     setLoading(true);
     setError(null);
     try {
-      await api.post(`/media/jobs/${jobId}/cancel`);
+      await api.post(`/jobs/${jobId}/cancel`);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Cancel failed';
       setError(message);
