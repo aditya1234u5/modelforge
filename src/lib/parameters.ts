@@ -3,6 +3,46 @@ import type { CadParameter } from '../types';
 const ASSIGNMENT =
   /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?(?:\d+\.?\d*|\.\d+))\s*;\s*(?:(?:\/\/|\/\*)\s*(.*?)(?:\*\/)?)?\s*$/;
 
+const CHOICE =
+  /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(true|false|"[^"\\]*"|-?(?:\d+\.?\d*|\.\d+))\s*;\s*(?:\/\/\s*(.*?))?\s*$/;
+const GROUP = /^\/\*\s*\[([^\]]+)\]\s*\*\/$/;
+const LIST = /\[([^\]]*,[^\]]*)\]/;
+
+function choiceParameter(line: string, lineIndex: number): CadParameter | null {
+  const match = CHOICE.exec(line);
+  if (!match) return null;
+  const [, name, raw, rawComment = ''] = match;
+  const list = LIST.exec(rawComment);
+  const isBoolean = raw === 'true' || raw === 'false';
+  if (!isBoolean && !list) return null;
+
+  const comment = rawComment.replace(LIST, '').trim();
+  const base = {
+    name,
+    label: comment ? humanize(comment).slice(0, 42) : humanize(name),
+    min: 0,
+    max: 1,
+    step: 1,
+    unit: '',
+    lineIndex,
+    comment: comment || undefined,
+    hasHint: Boolean(list),
+  };
+  if (isBoolean) return { ...base, kind: 'boolean', value: raw === 'true' ? 1 : 0, raw };
+
+  const quoted = raw.startsWith('"');
+  const options = list![1]
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [value, label] = entry.split(':').map((part) => part.trim().replace(/^"|"$/g, ''));
+      return { raw: quoted ? JSON.stringify(value) : value, label: label ?? value };
+    })
+    .filter((option) => quoted || Number.isFinite(Number(option.raw)));
+  return options.length ? { ...base, kind: 'select', value: 0, raw, options } : null;
+}
+
 const HINT = /\[\s*(-?[\d.]+)\s*(?::\s*(-?[\d.]+)\s*)?(?::\s*(-?[\d.]+)\s*)?\]/;
 
 const SKIP = new Set(['eps', 'epsilon', 'tolerance']);
@@ -159,10 +199,17 @@ export function extractParameters(code: string): CadParameter[] {
   const params: CadParameter[] = [];
   let inBlockComment = false;
   let depth = 0;
+  let group: string | undefined;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
+
+    const header = depth === 0 && !inBlockComment ? GROUP.exec(trimmed) : null;
+    if (header) {
+      group = header[1].trim();
+      continue;
+    }
 
     if (inBlockComment) {
       if (trimmed.includes('*/')) inBlockComment = false;
@@ -185,6 +232,13 @@ export function extractParameters(code: string): CadParameter[] {
 
     depth += braceDelta(trimmed);
     if (trimmed.startsWith('$')) continue;
+
+    const choice = choiceParameter(trimmed, i);
+    if (choice) {
+      if (!params.some((p) => p.name === choice.name)) params.push({ ...choice, group });
+      if (params.length >= 32) break;
+      continue;
+    }
 
     const match = ASSIGNMENT.exec(trimmed);
     if (!match) continue;
@@ -242,6 +296,8 @@ export function extractParameters(code: string): CadParameter[] {
       lineIndex: i,
       comment: comment || undefined,
       hasHint: Boolean(hint),
+      kind: 'number',
+      group,
     });
 
     if (params.length >= 32) break;
@@ -257,30 +313,30 @@ function formatNumber(value: number): string {
 
 /**
  * Rewrites a single parameter assignment in place, preserving formatting,
- * comments and everything else in the document.
+ * comments and everything else in the document. A string is written verbatim.
  */
-export function updateParameter(code: string, parameter: CadParameter, nextValue: number): string {
+export function updateParameter(code: string, parameter: CadParameter, nextValue: number | string): string {
   const lines = code.split('\n');
-  const line = lines[parameter.lineIndex];
-  if (line === undefined) return code;
+  const matches = (line?: string) => {
+    const match = line === undefined ? null : CHOICE.exec(line.trim());
+    return match && match[1] === parameter.name ? match : null;
+  };
 
-  const match = ASSIGNMENT.exec(line.trim());
-  if (!match || match[1] !== parameter.name) {
-    // line drifted (user edited code) — find the assignment by name instead
-    const fallback = lines.findIndex((l) => ASSIGNMENT.exec(l.trim())?.[1] === parameter.name);
-    if (fallback === -1) return code;
-    const fallbackMatch = ASSIGNMENT.exec(lines[fallback].trim());
-    if (!fallbackMatch) return code;
-    const start = lines[fallback].indexOf(fallbackMatch[2]);
-    lines[fallback] =
-      lines[fallback].slice(0, start) +
-      formatNumber(nextValue) +
-      lines[fallback].slice(start + fallbackMatch[2].length);
-    return lines.join('\n');
-  }
+  let index = parameter.lineIndex;
+  // The line may have drifted if the user edited the code.
+  if (!matches(lines[index])) index = lines.findIndex((line) => matches(line));
+  const match = matches(lines[index]);
+  if (!match) return code;
 
-  const start = line.indexOf(match[2]);
-  lines[parameter.lineIndex] = line.slice(0, start) + formatNumber(nextValue) + line.slice(start + match[2].length);
+  const literal =
+    typeof nextValue === 'string'
+      ? nextValue
+      : parameter.kind === 'boolean'
+        ? String(Boolean(nextValue))
+        : formatNumber(nextValue);
+  const line = lines[index];
+  const start = line.indexOf(match[2], line.indexOf('=') + 1);
+  lines[index] = line.slice(0, start) + literal + line.slice(start + match[2].length);
   return lines.join('\n');
 }
 

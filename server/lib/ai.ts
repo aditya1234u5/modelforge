@@ -1,6 +1,6 @@
 import { env } from '../env';
 import type { GenerateResult } from '../../src/types';
-import { buildGenerateMessages as buildMessages, buildImageMessages } from './prompts';
+import { buildGenerateMessages as buildMessages, buildImageMessages, buildRepairUser, buildReviewMessages } from './prompts';
 import { sanitizeScad, stripFences } from './validate';
 
 type TextPart = { type: 'text'; text: string };
@@ -318,4 +318,34 @@ export async function generateFromImage(imageDataUrl: string, prompt: string): P
     env.ai.visionModel,
   );
   return normalizeGenerated(extractJson(raw));
+}
+
+export async function repairModel(request: string, code: string, error: string): Promise<GenerateResult> {
+  const { system } = buildMessages(request);
+  const raw = await chat(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: buildRepairUser(request, code, error) },
+    ],
+    env.ai.model,
+  );
+  return normalizeGenerated(extractJson(raw));
+}
+
+export async function reviewModel(
+  request: string,
+  code: string,
+  imageDataUrl: string,
+): Promise<{ ok: boolean; result?: GenerateResult }> {
+  const { system, user } = buildReviewMessages(request, code, imageDataUrl);
+  const raw = await chat(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    env.ai.visionModel,
+  );
+  const parsed = extractJson(raw) as { ok?: unknown };
+  if (parsed?.ok === true) return { ok: true };
+  return { ok: false, result: normalizeGenerated(parsed) };
 }

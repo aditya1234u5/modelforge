@@ -118,7 +118,9 @@ test('sanitizeScad accepts a real model and strips markdown fences', () => {
 
 test('sanitizeScad rejects file access and external libraries', () => {
   expectThrows(() => sanitizeScad('import("x.stl");'), /rejected/);
-  expectThrows(() => sanitizeScad('use <MCAD/gears.scad>\ngear();'), /rejected/);
+  expectThrows(() => sanitizeScad('use <other/gears.scad>\ngear();'), /rejected/);
+  expectThrows(() => sanitizeScad('include <BOSL2/../secret.scad>\ncube(1);'), /rejected/);
+  sanitizeScad('include <BOSL2/std.scad>\ncuboid(10);');
   expectThrows(() => sanitizeScad('surface(file="a.png");'), /rejected/);
   expectThrows(() => sanitizeScad('   '), /empty/i);
   expectThrows(() => sanitizeScad('just text'), /geometry/);

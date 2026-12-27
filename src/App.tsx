@@ -17,6 +17,7 @@ import { ViewportPanel } from '@/components/viewport/ViewportPanel';
 import { useCadCompiler } from '@/hooks/useCadCompiler';
 import { useProjectList } from '@/hooks/useProjectList';
 import { api } from '@/lib/api';
+import { refineModel } from '@/lib/refine';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { downloadBytes, downloadText, safeFileName } from '@/lib/download';
 import { extractParameters, updateParameter } from '@/lib/parameters';
@@ -196,7 +197,7 @@ function Workspace() {
     });
   }, [pushHistory, historyIndex]);
 
-  const handleParameterChange = useCallback((parameter: CadParameter, value: number) => {
+  const handleParameterChange = useCallback((parameter: CadParameter, value: number | string) => {
     setCodeWithHistory((current) => updateParameter(current, parameter, value));
   }, [setCodeWithHistory]);
 
@@ -231,7 +232,8 @@ function Workspace() {
     setGenerateError(null);
     try {
       const result = await api.generate(trimmed, code.trim() ? code : undefined);
-      applyGenerated(result);
+      const refined = await refineModel(result, trimmed, (stage) => toast({ title: stage }));
+      applyGenerated(refined);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Generation failed.';
       setGenerateError(message);

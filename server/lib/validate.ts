@@ -49,8 +49,11 @@ const MAX_CODE_LENGTH = 60_000;
 const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bimport\s*\(/i, reason: 'import() is not allowed' },
   { pattern: /\bsurface\s*\(/i, reason: 'surface() is not allowed' },
-  { pattern: /\buse\s*</i, reason: 'external libraries are not available' },
-  { pattern: /\binclude\s*</i, reason: 'external libraries are not available' },
+  {
+    // Only the bundled libraries, with no parent-directory segments.
+    pattern: /\b(?:use|include)\s*<(?!\s*(?:BOSL2|BOSL|MCAD)\/(?![^>]*\.\.)[A-Za-z0-9_./-]+\.scad\s*>)/i,
+    reason: 'only the bundled BOSL2, BOSL and MCAD libraries are available',
+  },
   { pattern: /\bdxf_linear_extrude\s*\(/i, reason: 'file-backed extrusion is not allowed' },
   { pattern: /\broof\s*\(/i, reason: 'roof() is not available in this build' },
 ];

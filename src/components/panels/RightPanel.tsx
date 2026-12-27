@@ -14,7 +14,7 @@ export interface RightPanelProps {
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   parameters: CadParameter[];
-  onParameterChange: (parameter: CadParameter, value: number) => void;
+  onParameterChange: (parameter: CadParameter, value: number | string) => void;
   code: string;
   onCodeChange: (value: string) => void;
   onRun: (value: string) => void;

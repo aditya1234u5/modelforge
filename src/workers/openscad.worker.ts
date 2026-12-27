@@ -2,6 +2,7 @@
 
 import createOpenSCAD from '@lofcz/openscad-wasm';
 import type { CompileRequest, CompileResponse } from '../types';
+import { mountLibrary, referencedLibraries } from '../lib/mountLibraries';
 import { describeFailure } from '../lib/compile-error';
 
 const post = (message: CompileResponse, transfer: Transferable[] = []): void => {
@@ -100,6 +101,21 @@ async function writeMeshFiles(instance: any, meshFiles: Map<string, Uint8Array>)
   }
 }
 
+const libraryZips = new Map<string, Promise<Uint8Array>>();
+
+function loadLibrary(name: string): Promise<Uint8Array> {
+  let zip = libraryZips.get(name);
+  if (!zip) {
+    zip = fetch(`${import.meta.env.BASE_URL}libraries/${name}.zip`).then(async (response) => {
+      if (!response.ok) throw new Error(`Could not load the ${name} library (HTTP ${response.status}).`);
+      return new Uint8Array(await response.arrayBuffer());
+    });
+    zip.catch(() => libraryZips.delete(name));
+    libraryZips.set(name, zip);
+  }
+  return zip;
+}
+
 async function compile(request: CompileRequest): Promise<void> {
   const startedAt = performance.now();
   const logBuffer: string[] = [];
@@ -126,6 +142,10 @@ async function compile(request: CompileRequest): Promise<void> {
     // Write mesh files if provided
     if (request.meshFiles && request.meshFiles.size > 0) {
       await writeMeshFiles(instance, request.meshFiles);
+    }
+
+    for (const name of referencedLibraries(request.code)) {
+      mountLibrary(instance.FS, name, await loadLibrary(name));
     }
 
     instance.FS.writeFile('/input.scad', source);

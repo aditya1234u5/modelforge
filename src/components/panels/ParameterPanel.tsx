@@ -2,108 +2,25 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { CadParameter } from '@/types';
-import { formatNumber } from '@/lib/utils';
 
-interface ParameterGroup {
-  label: string;
-  icon: React.ReactNode;
-  parameters: CadParameter[];
-}
-
-function groupParameters(parameters: CadParameter[]): ParameterGroup[] {
-  const groups: Record<string, CadParameter[]> = {
-    'Planform': [],
-    'Airfoil': [],
-    'Spars': [],
-    'Lightening Holes': [],
-    'Other': [],
-  };
-
-  parameters.forEach((param) => {
-    const name = param.name.toLowerCase();
-    const comment = (param.comment ?? '').toLowerCase();
-
-    if (
-      name.includes('root') || name.includes('tip') || name.includes('chord') ||
-      name.includes('span') || name.includes('sweep') || name.includes('sweep_angle') ||
-      comment.includes('root') || comment.includes('tip') || comment.includes('chord') ||
-      comment.includes('span') || comment.includes('sweep')
-    ) {
-      groups['Planform'].push(param);
-    } else if (
-      name.includes('naca') || name.includes('camber') || name.includes('thickness') ||
-      name.includes('airfoil') || name.includes('profile') ||
-      comment.includes('naca') || comment.includes('camber') || comment.includes('airfoil') ||
-      comment.includes('profile')
-    ) {
-      groups['Airfoil'].push(param);
-    } else if (
-      name.includes('spar') || name.includes('strut') ||
-      comment.includes('spar') || comment.includes('strut')
-    ) {
-      groups['Spars'].push(param);
-    } else if (
-      name.includes('hole') || name.includes('lightening') ||
-      comment.includes('hole') || comment.includes('lightening')
-    ) {
-      groups['Lightening Holes'].push(param);
-    } else {
-      groups['Other'].push(param);
-    }
-  });
-
-  const groupIcons: Record<string, React.ReactNode> = {
-    'Planform': (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-        <polyline points="9 22 9 12 15 12 15 22"/>
-      </svg>
-    ),
-    'Airfoil': (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-        <path d="M3 12c5-5 14-5 17 0"/>
-        <path d="M3 12c5 5 14 5 17 0"/>
-      </svg>
-    ),
-    'Spars': (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-        <line x1="12" y1="3" x2="12" y2="21"/>
-        <line x1="5" y1="12" x2="19" y2="12"/>
-      </svg>
-    ),
-    'Lightening Holes': (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-        <circle cx="12" cy="12" r="10"/>
-        <circle cx="12" cy="12" r="5"/>
-      </svg>
-    ),
-    'Other': (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-        <rect x="3" y="3" width="18" height="18" rx="2"/>
-      </svg>
-    ),
-  };
-
-  return Object.entries(groups)
-    .filter(([, params]) => params.length > 0)
-    .map(([label, params]) => ({
-      label,
-      icon: groupIcons[label] || groupIcons.Other,
-      parameters: params,
-    }));
+function groupParameters(parameters: CadParameter[]) {
+  const groups = new Map<string, CadParameter[]>();
+  for (const parameter of parameters) {
+    const label = parameter.group ?? 'Parameters';
+    groups.set(label, [...(groups.get(label) ?? []), parameter]);
+  }
+  return [...groups].map(([label, items]) => ({ label, parameters: items }));
 }
 
 interface ParameterPanelProps {
   parameters: CadParameter[];
-  onParameterChange: (parameter: CadParameter, value: number) => void;
+  onParameterChange: (parameter: CadParameter, value: number | string) => void;
   onOpenCode: () => void;
 }
 
 export function ParameterPanel({ parameters, onParameterChange, onOpenCode }: ParameterPanelProps) {
   const groups = groupParameters(parameters);
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
-    Object.fromEntries(groupParameters(parameters).map((g) => [g.label, true]))
-  );
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   if (parameters.length === 0) {
     return (
@@ -137,7 +54,7 @@ export function ParameterPanel({ parameters, onParameterChange, onOpenCode }: Pa
         </p>
       </div>
       {groups.map((group) => {
-        const isExpanded = expandedGroups[group.label];
+        const isExpanded = !collapsed[group.label];
         return (
           <div
             key={group.label}
@@ -145,7 +62,7 @@ export function ParameterPanel({ parameters, onParameterChange, onOpenCode }: Pa
           >
             <button
               type="button"
-              onClick={() => setExpandedGroups((prev) => ({ ...prev, [group.label]: !prev[group.label] }))}
+              onClick={() => setCollapsed((prev) => ({ ...prev, [group.label]: !prev[group.label] }))}
               className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-white/[0.02]"
               aria-expanded={isExpanded}
             >
@@ -154,7 +71,6 @@ export function ParameterPanel({ parameters, onParameterChange, onOpenCode }: Pa
                   <ChevronDown className="h-3 w-3" />
                 </span>
                 <span className="flex items-center gap-1.5">
-                  {group.icon}
                   <span className="text-sm font-medium text-foreground">{group.label}</span>
                   <span className="text-[10px] text-muted-foreground/60">({group.parameters.length})</span>
                 </span>
@@ -163,67 +79,60 @@ export function ParameterPanel({ parameters, onParameterChange, onOpenCode }: Pa
             {isExpanded && (
               <div className="mt-1.5 space-y-1.5 pl-6 border-l border-border/30">
                 {group.parameters.map((parameter) => (
-                  <div
-                    key={`${parameter.name}-${parameter.lineIndex}`}
-                    className="rounded-lg border border-transparent px-1 py-1.5 transition-colors hover:border-border/60 hover:bg-white/[0.015]"
-                  >
-                    <div
-                      className="relative flex w-full touch-none select-none items-center"
-                      style={{ height: '1.5rem' }}
+                  <div key={`${parameter.name}-${parameter.lineIndex}`} className="px-1 py-1.5">
+                    <label
+                      htmlFor={`param-${parameter.name}`}
+                      className="block truncate text-[11.5px] text-foreground/80"
+                      title={parameter.comment ?? parameter.name}
                     >
-                      <div className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-white/[0.08]">
-                        <div
-                          className="absolute h-full bg-gradient-to-r from-primary/70 to-primary transition-all duration-150"
-                          style={{
-                            width: `${((parameter.value - parameter.min) / (parameter.max - parameter.min)) * 100}%`,
-                          }}
-                        />
-                      </div>
-                      <div
-                        className="block h-4 w-4 rounded-full border-2 border-primary bg-background shadow-[0_0_0_4px_hsl(var(--primary)/0.15)] transition-all duration-150 hover:scale-110 hover:border-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                        style={{
-                          left: `${((parameter.value - parameter.min) / (parameter.max - parameter.min)) * 100}%`,
-                          transform: 'translateX(-50%)',
-                        }}
+                      {parameter.label}
+                    </label>
+                    {parameter.kind === 'boolean' ? (
+                      <input
+                        id={`param-${parameter.name}`}
+                        type="checkbox"
+                        checked={parameter.value === 1}
+                        onChange={(event) => onParameterChange(parameter, event.target.checked ? 1 : 0)}
+                        className="mt-1 h-4 w-4 accent-primary"
                       />
-                    </div>
-                    <div className="flex items-center justify-between mt-1">
-                      <div className="flex items-center gap-1">
-                        <label className="min-w-0 flex-1 cursor-default truncate text-[11.5px] text-foreground/80" title={parameter.comment ?? parameter.name}>
-                          {parameter.label}
-                        </label>
+                    ) : parameter.kind === 'select' ? (
+                      <select
+                        id={`param-${parameter.name}`}
+                        value={parameter.raw}
+                        onChange={(event) => onParameterChange(parameter, event.target.value)}
+                        className="mt-1 h-7 w-full rounded border border-border/70 bg-background px-1.5 text-[11px] text-foreground"
+                      >
+                        {parameter.options?.map((option) => (
+                          <option key={option.raw} value={option.raw}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="mt-1 flex items-center gap-2">
                         <input
-                          id={`param-${parameter.name}`}
+                          type="range"
                           aria-label={parameter.label}
-                          type="number"
-                          inputMode="decimal"
-                          value={Number.isFinite(parameter.value) ? parameter.value : ''}
                           min={parameter.min}
                           max={parameter.max}
                           step={parameter.step}
-                          onChange={(event) => {
-                            const parsed = Number(event.target.value);
-                            if (!Number.isNaN(parsed)) {
-                              onParameterChange(parameter, parsed);
-                            }
-                          }}
-                          onBlur={(event) => onParameterChange(parameter, Number(event.target.value))}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              onParameterChange(parameter, Number(event.currentTarget.value));
-                              event.currentTarget.blur();
-                            }
-                          }}
-                          className="h-6 w-[58px] rounded border border-border/70 bg-black/30 px-1.5 text-right font-mono text-[11px] text-foreground outline-none transition-colors focus:border-primary/60 focus:ring-1 focus:ring-primary/20 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          value={parameter.value}
+                          onChange={(event) => onParameterChange(parameter, Number(event.target.value))}
+                          className="min-w-0 flex-1 accent-primary"
                         />
-                        <span className="w-4 text-2xs text-muted-foreground">{parameter.unit || 'mm'}</span>
+                        <input
+                          id={`param-${parameter.name}`}
+                          type="number"
+                          step={parameter.step}
+                          value={parameter.value}
+                          onChange={(event) => {
+                            if (event.target.value !== '') onParameterChange(parameter, Number(event.target.value));
+                          }}
+                          className="h-6 w-[64px] rounded border border-border/70 bg-background px-1.5 text-right font-mono text-[11px] text-foreground"
+                        />
+                        <span className="w-5 text-2xs text-muted-foreground">{parameter.unit}</span>
                       </div>
-                      <div className="flex justify-between font-mono text-[9.5px] text-muted-foreground/45">
-                        <span>{formatNumber(parameter.min)}</span>
-                        <span>{formatNumber(parameter.max)}</span>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>

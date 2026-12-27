@@ -353,3 +353,10 @@ Performed against this build:
 - In Chromium: initial model compiles (120 × 80 × 43 mm, 1,964 triangles); slider change recompiles without an AI call; Enter and blur both commit; templates load (gear 52.8 × 52.8 × 16 mm, 2,948 triangles); invalid SCAD surfaces OpenSCAD's parser error; STL (144.0 KB), DXF (10.4 KB) and SCAD exports produce real files; save/reopen/rename/delete against the API with thumbnails and revision history; wireframe/orthographic/grid/axes/reset toggles; image and settings dialogs.
 
 Not verified: generation against a live LLM (no key available here), Supabase sign-in and multi-user isolation (no project available), printing exported meshes.
+
+## Generation pipeline and controls
+
+- After generating from text, the app compiles the model, sends compile errors back to the AI (up to 2 repairs), then checks four rendered views with the vision model. This adds up to 3 AI calls per generation (usually 1).
+- Bundled BOSL2, BOSL and MCAD libraries can be used through `include <...>` / `use <...>`.
+- Parameter comments create controls: `// [min:step:max]` slider, `// [a, b]` dropdown, `true`/`false` checkbox, `/* [Group] */` section.
+- `npm run eval` runs 10 test prompts and reports how many compile on the first try.

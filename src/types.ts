@@ -45,6 +45,11 @@ export interface CadParameter {
   comment?: string;
   /** true when written as `// [min:max:step]` customizer syntax */
   hasHint: boolean;
+  /** Control type. Booleans use value 0/1; selects keep the source literal in `raw`. */
+  kind: 'number' | 'boolean' | 'select';
+  raw?: string;
+  options?: Array<{ label: string; raw: string }>;
+  group?: string;
 }
 
 export interface ProjectSummary {

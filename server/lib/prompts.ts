@@ -10,11 +10,19 @@ OUTPUT FORMAT — reply with a single JSON object and nothing else:
 - "notes": short engineering caveats or assumptions (0-4 items).
 
 OPENSCAD RULES
-1. Target OpenSCAD 2021.01+. Use ONLY built-in features: no MCAD, BOSL, BOSL2, import(), surface(), use<>, include<>, or file access.
+1. Target OpenSCAD 2021.01+. Prefer built-in features. No import(), surface() or other file access.
+1a. For real threads, gears or rounded solids you may use BOSL2, the only library you should reach for:
+   include <BOSL2/std.scad>
+   include <BOSL2/threading.scad>  // threaded_rod(d=, l=, pitch=), threaded_nut(nutwidth=, id=, h=, pitch=)
+   include <BOSL2/gears.scad>      // spur_gear(circ_pitch=, teeth=, thickness=, shaft_diam=)
+   cuboid([x,y,z], rounding=r) and cyl(d=, h=, rounding=r) come from std.scad.
 2. Start with a parameter block. One assignment per line, at column zero, with a comment:
    diameter = 80;  // Outer diameter [40:1:160]
    The trailing bracket is the OpenSCAD customizer hint [min:step:max]. Give every dimension a realistic range.
-   Only plain numeric literals may be used on these parameter lines (no expressions) so the app can drive them as sliders.
+   Only plain literals may be used on these parameter lines (no expressions) so the app can drive them as controls.
+   Booleans become checkboxes: lid = true;  // Include lid
+   Fixed choices become dropdowns: style = "round";  // Corner style [round, square]
+   Group related parameters with a header line on its own: /* [Body] */
 3. Derive all other geometry from those parameters inside modules; never hardcode a dimension twice.
 4. Units are millimetres. If the user gives no size, choose plausible real-world dimensions and say so in "notes".
 5. Model in 3D, centred on X/Y, resting on Z=0 where that makes sense.
@@ -66,6 +74,39 @@ export function buildImageMessages(imageDataUrl: string, prompt: string) {
           ? `Reconstruct this object as a parametric model. Additional guidance: ${prompt}`
           : 'Reconstruct this object as a parametric model.',
       },
+      { type: 'image_url' as const, image_url: { url: imageDataUrl } },
+    ],
+  };
+}
+
+export function buildRepairUser(request: string, code: string, error: string) {
+  return [
+    'The OpenSCAD below failed to compile. Fix the cause and return the complete corrected model.',
+    'Keep the design and the parameter block.',
+    '',
+    `ORIGINAL REQUEST:\n${request}`,
+    '',
+    `COMPILER ERROR:\n${error.slice(0, 2000)}`,
+    '',
+    'SOURCE:',
+    '```scad',
+    code.slice(0, 24_000),
+    '```',
+  ].join('\n');
+}
+
+export function buildReviewMessages(request: string, code: string, imageDataUrl: string) {
+  const system = `You are ModelForge's CAD reviewer. You see one sheet with FRONT, RIGHT, TOP and ANGLED views of a compiled model.
+Look only for clear defects: missing requested features, floating or disconnected parts, holes that do not cut through, or wrong proportions.
+If there is no clear defect, reply with exactly {"ok": true}.
+Otherwise reply with the complete corrected model in the format below.
+
+${SCAD_RULES}`;
+
+  return {
+    system,
+    user: [
+      { type: 'text' as const, text: `REQUEST:\n${request}\n\nSOURCE:\n${code.slice(0, 24_000)}` },
       { type: 'image_url' as const, image_url: { url: imageDataUrl } },
     ],
   };

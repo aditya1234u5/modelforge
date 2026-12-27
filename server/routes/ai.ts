@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { generateFromImage, generateFromPrompt } from '../lib/ai';
+import { generateFromImage, generateFromPrompt, repairModel, reviewModel } from '../lib/ai';
 import { authenticate } from '../lib/auth';
 import { HttpError, route } from '../lib/http';
 import { isValidImageDataUrl, optionalString, requireString } from '../lib/validate';
@@ -38,6 +38,36 @@ aiRouter.post(
     const result = await generateFromPrompt(prompt, currentCode);
 
     res.json(result);
+  }),
+);
+
+// Automatic repair of a model that failed to compile
+aiRouter.post(
+  '/repair',
+  route(async (req, res) => {
+    const auth = await authenticate(req);
+    rateLimit(`refine:${auth.userId}`);
+
+    const prompt = requireString(req.body?.prompt, 'prompt', { min: 1, max: 2000 });
+    const code = requireString(req.body?.code, 'code', { min: 1, max: 60_000 });
+    const error = requireString(req.body?.error, 'error', { min: 1, max: 10_000 });
+    res.json(await repairModel(prompt, code, error));
+  }),
+);
+
+// Visual check of the rendered model
+aiRouter.post(
+  '/review',
+  route(async (req, res) => {
+    const auth = await authenticate(req);
+    rateLimit(`refine:${auth.userId}`);
+
+    const prompt = requireString(req.body?.prompt, 'prompt', { min: 1, max: 2000 });
+    const code = requireString(req.body?.code, 'code', { min: 1, max: 60_000 });
+    if (!isValidImageDataUrl(req.body?.imageDataUrl)) {
+      throw new HttpError('A rendered image is required.', 400, 'invalid_image');
+    }
+    res.json(await reviewModel(prompt, code, req.body.imageDataUrl));
   }),
 );
 

@@ -73,6 +73,18 @@ export const api = {
       body: JSON.stringify({ prompt, currentCode }),
     }),
 
+  repair: (prompt: string, code: string, error: string) =>
+    request<GenerateResult>('/ai/repair', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, code, error }),
+    }),
+
+  review: (prompt: string, code: string, imageDataUrl: string) =>
+    request<{ ok: boolean; result?: GenerateResult }>('/ai/review', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, code, imageDataUrl }),
+    }),
+
   analyzeImage: (imageDataUrl: string, prompt: string) =>
     request<GenerateResult>('/ai/analyze-image', {
       method: 'POST',

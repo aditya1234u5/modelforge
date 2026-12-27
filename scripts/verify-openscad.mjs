@@ -73,7 +73,7 @@ check('STL compile #2 (fresh instance)', r.exit === 0 && r.out.length > 1000, `$
 
 // Parameter change must change geometry
 const small = await compile(model.replace('diameter = 80', 'diameter = 30').replace('height = 100', 'height = 20'), 'stl');
-check('Parametric change alters mesh', small.out.length > 0 && small.out.length !== r.out.length, `${small.out.length} vs ${r.out.length} bytes`);
+check('Parametric change alters mesh', small.out.length > 0 && !Buffer.from(small.out).equals(Buffer.from(r.out)), `${small.out.length} vs ${r.out.length} bytes`);
 
 // DXF needs a 2D top-level object
 r = await compile('circle(d=40);', 'dxf');
