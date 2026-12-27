@@ -51,8 +51,8 @@ const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bsurface\s*\(/i, reason: 'surface() is not allowed' },
   {
     // Only the bundled libraries, with no parent-directory segments.
-    pattern: /\b(?:use|include)\s*<(?!\s*(?:BOSL2|BOSL|MCAD)\/(?![^>]*\.\.)[A-Za-z0-9_./-]+\.scad\s*>)/i,
-    reason: 'only the bundled BOSL2, BOSL and MCAD libraries are available',
+    pattern: /\b(?:use|include)\s*<(?!\s*(?:BOSL2|BOSL|MCAD|AERO)\/(?![^>]*\.\.)[A-Za-z0-9_./-]+\.scad\s*>)/i,
+    reason: 'only the bundled AERO, BOSL2, BOSL and MCAD libraries are available',
   },
   { pattern: /\bdxf_linear_extrude\s*\(/i, reason: 'file-backed extrusion is not allowed' },
   { pattern: /\broof\s*\(/i, reason: 'roof() is not available in this build' },

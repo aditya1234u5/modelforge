@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 
-export const LIBRARY_NAMES = ['BOSL2', 'BOSL', 'MCAD'] as const;
+export const LIBRARY_NAMES = ['BOSL2', 'BOSL', 'MCAD', 'AERO'] as const;
 
 /** Libraries referenced by include<>/use<> lines in the source. */
 export function referencedLibraries(code: string): string[] {
