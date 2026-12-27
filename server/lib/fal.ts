@@ -105,7 +105,7 @@ export async function submitFalImageGeneration(
   options: ImageGenerationOptions,
   prompt: string,
   signal?: AbortSignal
-): Promise<{ requestId: string; model: string }> {
+): Promise<{ statusUrl: string; responseUrl: string }> {
   if (!isFalEnabled()) {
     throw new Error('FAL.ai not configured. Set FAL_API_KEY in environment.');
   }
@@ -140,27 +140,45 @@ export async function submitFalImageGeneration(
   }
 
   const data = await response.json() as FalQueueResponse;
-  return { requestId: data.request_id, model };
+  if (!data.status_url || !data.response_url) {
+    throw new Error('FAL queue submission returned no status or result URL');
+  }
+  return { statusUrl: data.status_url, responseUrl: data.response_url };
 }
 
-/** Poll FAL queue for completion */
-export async function pollFalQueue(requestId: string, model: string, signal?: AbortSignal): Promise<FalImageGenerationResponse> {
-  if (!isFalEnabled()) {
-    throw new Error('FAL.ai not configured');
-  }
+/**
+ * Check a queued request once. Returns null while it is still running.
+ * Uses the URLs FAL returned, because they omit the model subpath.
+ */
+export async function pollFalQueue(
+  statusUrl: string,
+  responseUrl: string,
+  signal?: AbortSignal
+): Promise<FalImageGenerationResponse | null> {
   checkAborted(signal);
 
-  const response = await fetch(`${FAL_QUEUE_URL}/${model}/requests/${requestId}`, {
-    headers: getHeaders(),
-    signal,
-  });
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`FAL queue poll failed: ${response.status} ${error}`);
+  const statusResponse = await fetch(statusUrl, { headers: getHeaders(), signal });
+  if (!statusResponse.ok) {
+    throw new FalHttpError(statusResponse.status, await statusResponse.text());
   }
+  const { status } = await statusResponse.json() as { status: string };
+  if (status !== 'COMPLETED') return null;
 
-  return response.json() as Promise<FalImageGenerationResponse>;
+  // A failed request is also COMPLETED; its result request returns the error.
+  const result = await fetch(responseUrl, { headers: getHeaders(), signal });
+  if (!result.ok) {
+    throw new FalHttpError(result.status, await result.text(), true);
+  }
+  return result.json() as Promise<FalImageGenerationResponse>;
+}
+
+class FalHttpError extends Error {
+  readonly retryable: boolean;
+
+  constructor(status: number, body: string, final = false) {
+    super(`FAL request failed: ${status} ${body.slice(0, 500)}`);
+    this.retryable = !final && (status === 429 || status >= 500);
+  }
 }
 
 /** Synchronous image generation (for fast models) */
@@ -226,7 +244,7 @@ export async function generateImage(
     // Quality/Ultra: async queue with polling
     checkAborted(signal);
     onProgress?.(5, 'Submitting to queue...');
-    const { requestId, model } = await submitFalImageGeneration(options, prompt, signal);
+    const { statusUrl, responseUrl } = await submitFalImageGeneration(options, prompt, signal);
     checkAborted(signal);
     onProgress?.(15, 'Queued, waiting for GPU...');
 
@@ -239,15 +257,17 @@ export async function generateImage(
 
       let result: FalImageGenerationResponse | null = null;
       try {
-        result = await pollFalQueue(requestId, model, signal);
-      } catch {
+        result = await pollFalQueue(statusUrl, responseUrl, signal);
+      } catch (error) {
         // A cancel must stop the job, not count as a failed poll.
         if (signal?.aborted) throw abortError();
-        // Might be still processing
+        // Retry network drops, rate limits and server errors; report the rest.
+        if (error instanceof FalHttpError && !error.retryable) throw error;
       }
       checkAborted(signal);
 
-      if (result?.images && result.images.length > 0) {
+      if (result) {
+        if (!result.images?.length) throw new Error('FAL returned no images');
         onProgress?.(100, 'Complete');
         return result.images.map(img => img.url);
       }

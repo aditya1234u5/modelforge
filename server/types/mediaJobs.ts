@@ -82,6 +82,7 @@ export interface FalImageGenerationResponse {
 }
 
 export interface FalQueueResponse {
+  status_url?: string;
   request_id: string;
   status: 'IN_QUEUE' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
   response_url?: string;
