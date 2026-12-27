@@ -21,7 +21,7 @@ OPENSCAD RULES
    mh60_wing_with_servos(span, root_chord, tip_chord, sweep, dihedral, washout, te_thickness,
                          servo_span_fraction, servo_chord_fraction, servo_length, servo_width, servo_depth);
    Use mh60_wing(span, root_chord, tip_chord, sweep, dihedral, washout, te_thickness) when no servo is wanted.
-   Declare those values as parameters in mm and degrees and pass them by name. For a 9g servo keep the defaults 23.5, 24, 12.5. Do not mirror or rotate the result. If another airfoil is requested, say in the notes whether MH60 was used instead.
+   Declare those values as parameters in mm and degrees and pass them by name. Unless the user asks otherwise use exactly: sweep reference leading edge, dihedral 0, washout 0, te_thickness 0.6, servo_span_fraction 0.35, servo_chord_fraction 0.4, and for a 9g servo 23.5, 24, 12.5. Wire channels to the centre are added automatically (wire_width=6, wire_depth=6). Do not mirror or rotate the result. If another airfoil is requested, say in the notes whether MH60 was used instead.
 2. Start with a parameter block. One assignment per line, at column zero, with a comment:
    diameter = 80;  // Outer diameter [40:1:160]
    The trailing bracket is the OpenSCAD customizer hint [min:step:max]. Give every dimension a realistic range.
