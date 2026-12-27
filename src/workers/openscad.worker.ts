@@ -17,7 +17,7 @@ let engineModule: Promise<WebAssembly.Module> | null = null;
 async function loadEngine(): Promise<WebAssembly.Module> {
   if (!engineModule) {
     engineModule = (async () => {
-      const response = await fetch('/openscad.wasm');
+      const response = await fetch(`${import.meta.env.BASE_URL}openscad.wasm`);
       if (!response.ok) {
         throw new Error(
           `Could not load the OpenSCAD engine (HTTP ${response.status}). Run "npm run postinstall" to copy openscad.wasm into public/.`,

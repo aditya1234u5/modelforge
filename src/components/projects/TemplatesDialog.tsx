@@ -9,6 +9,7 @@ const CATEGORY_VARIANT = {
   Mechanical: 'default',
   Fixture: 'default',
   Decorative: 'default',
+  Aerospace: 'default',
 } as const;
 
 export interface TemplatesDialogProps {

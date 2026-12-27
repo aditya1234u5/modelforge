@@ -3,18 +3,27 @@ import spurGear from '../templates/spur-gear.scad?raw';
 import phoneStand from '../templates/phone-stand.scad?raw';
 import mountingBox from '../templates/mounting-box.scad?raw';
 import vase from '../templates/vase.scad?raw';
+import mh60Wing from '../templates/mh60-wing.scad?raw';
 import lBracket from '../templates/l-bracket.scad?raw';
 
 export interface CadTemplate {
   id: string;
   name: string;
-  category: 'Enclosure' | 'Mechanical' | 'Fixture' | 'Decorative';
+  category: 'Enclosure' | 'Mechanical' | 'Fixture' | 'Decorative' | 'Aerospace';
   description: string;
   prompt: string;
   code: string;
 }
 
 export const TEMPLATES: CadTemplate[] = [
+  {
+    id: 'mh60-wing',
+    name: 'MH60 flying wing',
+    category: 'Aerospace',
+    description: 'Swept tapered wing with 9g servo pockets and wire channels.',
+    prompt: 'Design a 1.2 m MH60 wing, 30 cm root, 14 cm tip, 30 degree sweep, with 9g servo slots.',
+    code: mh60Wing,
+  },
   {
     id: 'threaded-container',
     name: 'Screw-thread container',

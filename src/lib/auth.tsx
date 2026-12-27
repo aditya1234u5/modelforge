@@ -1,3 +1,4 @@
+import { DEMO } from './demo';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ServerHealth, SessionUser } from '@/types';
 import { api, setAccessToken } from './api';
@@ -30,6 +31,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const mounted = useRef(true);
 
   const loadHealth = useCallback(async () => {
+    if (DEMO) {
+      setMode('local');
+      setUser(LOCAL_USER);
+      setReady(true);
+      return null;
+    }
     try {
       const payload = await api.health();
       if (!mounted.current) return payload;

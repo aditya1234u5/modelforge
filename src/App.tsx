@@ -18,6 +18,7 @@ import { useCadCompiler } from '@/hooks/useCadCompiler';
 import { useProjectList } from '@/hooks/useProjectList';
 import { api } from '@/lib/api';
 import { refineModel } from '@/lib/refine';
+import { DEMO, DEMO_MESSAGE } from '@/lib/demo';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { downloadBytes, downloadText, safeFileName } from '@/lib/download';
 import { extractParameters, updateParameter } from '@/lib/parameters';
@@ -56,7 +57,7 @@ const DEFAULT_SETTINGS: ViewSettings = {
   resetToken: 0,
 };
 
-const INITIAL_TEMPLATE = TEMPLATES.find((template) => template.id === 'mounting-box') ?? TEMPLATES[0];
+const INITIAL_TEMPLATE = TEMPLATES.find((template) => template.id === (DEMO ? 'mh60-wing' : 'mounting-box')) ?? TEMPLATES[0];
 
 function Workspace() {
   const auth = useAuth();
@@ -645,6 +646,15 @@ function Workspace() {
           canUndo={canUndo}
           canRedo={canRedo}
         />
+
+        {DEMO && (
+          <div className="border-b border-primary/30 bg-primary/10 px-3 py-1.5 text-2xs text-foreground/85">
+            {DEMO_MESSAGE}{' '}
+            <a className="underline" href="https://github.com/aditya1234u5/modelforge" target="_blank" rel="noreferrer">
+              Get the code
+            </a>
+          </div>
+        )}
 
         {auth.healthError && (
           <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/[0.08] px-3 py-1.5 text-2xs text-destructive-foreground/85">

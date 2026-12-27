@@ -6,6 +6,8 @@ import type {
   ServerHealth,
 } from '@/types';
 
+import { DEMO, DEMO_MESSAGE } from './demo';
+
 let accessToken: string | null = null;
 
 /** Set by the auth provider whenever the Supabase session changes. */
@@ -25,6 +27,11 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (DEMO) {
+    if (path === '/projects' && !init.method) return [] as T;
+    throw new ApiError(DEMO_MESSAGE, 503, 'demo');
+  }
+
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);

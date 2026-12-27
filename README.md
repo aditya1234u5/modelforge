@@ -360,3 +360,9 @@ Not verified: generation against a live LLM (no key available here), Supabase si
 - Bundled BOSL2, BOSL and MCAD libraries can be used through `include <...>` / `use <...>`.
 - Parameter comments create controls: `// [min:step:max]` slider, `// [a, b]` dropdown, `true`/`false` checkbox, `/* [Group] */` section.
 - `npm run eval` runs 10 test prompts and reports how many compile on the first try.
+
+## Live demo
+
+https://aditya1234u5.github.io/modelforge/ (templates, sliders and exports only; AI generation needs a local setup).
+
+To rebuild it: `VITE_DEMO=true npx vite build --base=/modelforge/`, then publish `dist/` to the `gh-pages` branch.
