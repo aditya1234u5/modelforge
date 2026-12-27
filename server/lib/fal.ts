@@ -29,6 +29,35 @@ function getHeaders(): HeadersInit {
   };
 }
 
+function abortError(): Error {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function checkAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+/** Wait for ms, but stop at once if the signal aborts */
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolveWait, rejectWait) => {
+    if (signal?.aborted) {
+      rejectWait(abortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      rejectWait(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolveWait();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function mapQualityToModel(quality: 'fast' | 'quality' | 'ultra'): string {
   switch (quality) {
     case 'fast':
@@ -74,11 +103,13 @@ function mapQualityToGuidance(quality: 'fast' | 'quality' | 'ultra'): number {
 /** Submit image generation to FAL queue (async) */
 export async function submitFalImageGeneration(
   options: ImageGenerationOptions,
-  prompt: string
+  prompt: string,
+  signal?: AbortSignal
 ): Promise<{ requestId: string; model: string }> {
   if (!isFalEnabled()) {
     throw new Error('FAL.ai not configured. Set FAL_API_KEY in environment.');
   }
+  checkAborted(signal);
 
   const model = options.model || mapQualityToModel(options.quality);
   const imageSize = mapAspectRatio(options.aspectRatio);
@@ -100,6 +131,7 @@ export async function submitFalImageGeneration(
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(request),
+    signal,
   });
 
   if (!response.ok) {
@@ -112,13 +144,15 @@ export async function submitFalImageGeneration(
 }
 
 /** Poll FAL queue for completion */
-export async function pollFalQueue(requestId: string, model: string): Promise<FalImageGenerationResponse> {
+export async function pollFalQueue(requestId: string, model: string, signal?: AbortSignal): Promise<FalImageGenerationResponse> {
   if (!isFalEnabled()) {
     throw new Error('FAL.ai not configured');
   }
+  checkAborted(signal);
 
   const response = await fetch(`${FAL_QUEUE_URL}/${model}/requests/${requestId}`, {
     headers: getHeaders(),
+    signal,
   });
 
   if (!response.ok) {
@@ -132,11 +166,13 @@ export async function pollFalQueue(requestId: string, model: string): Promise<Fa
 /** Synchronous image generation (for fast models) */
 export async function generateFalImageSync(
   options: ImageGenerationOptions,
-  prompt: string
+  prompt: string,
+  signal?: AbortSignal
 ): Promise<FalImageGenerationResponse> {
   if (!isFalEnabled()) {
     throw new Error('FAL.ai not configured. Set FAL_API_KEY in environment.');
   }
+  checkAborted(signal);
 
   const model = options.model || mapQualityToModel(options.quality);
   const imageSize = mapAspectRatio(options.aspectRatio);
@@ -158,6 +194,7 @@ export async function generateFalImageSync(
     method: 'POST',
     headers: getHeaders(),
     body: JSON.stringify(request),
+    signal,
   });
 
   if (!response.ok) {
@@ -172,42 +209,50 @@ export async function generateFalImageSync(
 export async function generateImage(
   options: ImageGenerationOptions,
   prompt: string,
-  onProgress?: (progress: number, message: string) => void
+  onProgress?: (progress: number, message: string) => void,
+  signal?: AbortSignal
 ): Promise<string[]> {
   const isFast = options.quality === 'fast';
-  
+
   if (isFast) {
     // Fast mode: synchronous
+    checkAborted(signal);
     onProgress?.(10, 'Starting fast generation...');
-    const result = await generateFalImageSync(options, prompt);
+    const result = await generateFalImageSync(options, prompt, signal);
+    checkAborted(signal);
     onProgress?.(100, 'Complete');
     return result.images.map(img => img.url);
   } else {
     // Quality/Ultra: async queue with polling
+    checkAborted(signal);
     onProgress?.(5, 'Submitting to queue...');
-    const { requestId, model } = await submitFalImageGeneration(options, prompt);
+    const { requestId, model } = await submitFalImageGeneration(options, prompt, signal);
+    checkAborted(signal);
     onProgress?.(15, 'Queued, waiting for GPU...');
 
-    let progress = 15;
     const maxPolls = 120; // 2 minutes max
     let polls = 0;
 
     while (polls < maxPolls) {
-      await new Promise(r => setTimeout(r, 2000)); // Poll every 2s
+      await wait(2000, signal); // Poll every 2s, stop at once on cancel
       polls++;
 
+      let result: FalImageGenerationResponse | null = null;
       try {
-        const result = await pollFalQueue(requestId, model);
-        
-        if (result.images && result.images.length > 0) {
-          onProgress?.(100, 'Complete');
-          return result.images.map(img => img.url);
-        }
-      } catch (e) {
+        result = await pollFalQueue(requestId, model, signal);
+      } catch {
+        // A cancel must stop the job, not count as a failed poll.
+        if (signal?.aborted) throw abortError();
         // Might be still processing
       }
+      checkAborted(signal);
 
-      progress = Math.min(15 + (polls / maxPolls) * 80, 90);
+      if (result?.images && result.images.length > 0) {
+        onProgress?.(100, 'Complete');
+        return result.images.map(img => img.url);
+      }
+
+      const progress = Math.min(15 + (polls / maxPolls) * 80, 90);
       onProgress?.(progress, `Processing... (${Math.round((polls / maxPolls) * 100)}%)`);
     }
 

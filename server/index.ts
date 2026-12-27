@@ -10,6 +10,7 @@ import { aiRouter } from './routes/ai';
 import { projectsRouter } from './routes/projects';
 import { mediaRouter } from './routes/media';
 import { ValidationError } from './lib/validate';
+import { startJobProcessor } from './lib/jobProcessor';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
@@ -97,6 +98,8 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (res.headersSent) return;
   res.status(status).json({ error: message, code });
 });
+
+startJobProcessor();
 
 app.listen(env.port, '127.0.0.1', () => {
   console.log(`[api] ModelForge API listening on http://127.0.0.1:${env.port}`);

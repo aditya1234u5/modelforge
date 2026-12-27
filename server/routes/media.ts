@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { authenticate } from '../lib/auth';
 import { HttpError, route } from '../lib/http';
 import { requireString, optionalString, optionalNumber } from '../lib/validate';
-import { createMediaJob, getMediaJob, getUserMediaJobs, subscribeToJobProgress } from '../lib/mediaJobs.js';
-import { processJob } from '../lib/jobProcessor.js';
+import { createMediaJob, getMediaJob, getUserMediaJobs, subscribeToJobProgress, updateMediaJobProgress } from '../lib/mediaJobs.js';
+import { processJob, abortJob } from '../lib/jobProcessor.js';
 import { isFalEnabled } from '../lib/fal.js';
-import type { ImageGenerationOptions, CreateMediaJobInput } from '../types/mediaJobs.js';
+import type { ImageGenerationOptions, CreateMediaJobInput, MediaJobProgress } from '../types/mediaJobs.js';
 
 export const mediaRouter = Router();
 
@@ -180,40 +180,75 @@ mediaRouter.get(
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    // Send initial status
     const sendEvent = (data: object) => {
       res.write(`data: ${JSON.stringify(data)}\n\n`);
     };
 
-    sendEvent({
-      type: 'status',
-      jobId,
-      status: job.status,
-      progress: job.progress,
-      message: job.status_message,
-      resultUrls: job.result_urls,
-      error: job.error,
-    });
+    const sendStatus = () => {
+      sendEvent({
+        type: 'status',
+        jobId,
+        status: job.status,
+        progress: job.progress,
+        message: job.status_message,
+        resultUrls: job.result_urls,
+        error: job.error,
+      });
+    };
 
-    // Subscribe to progress updates
-    const unsubscribe = subscribeToJobProgress(jobId, (progress) => {
+    // A finished job sends no more events, so report its state and stop.
+    if (job.status === 'complete' || job.status === 'failed') {
+      sendStatus();
+      res.end();
+      return;
+    }
+
+    let stopped = false;
+    let ready = false;
+    let unsubscribe = () => {};
+    let heartbeat: NodeJS.Timeout | null = null;
+    const pending: MediaJobProgress[] = [];
+
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+      unsubscribe();
+    };
+
+    const pushProgress = (progress: MediaJobProgress) => {
       sendEvent({ type: 'progress', ...progress });
-      
       if (progress.stage === 'complete' || progress.stage === 'failed') {
-        unsubscribe();
+        stop();
         res.end();
       }
+    };
+
+    // Subscribe before sending the current state, so no update is missed.
+    // Events that arrive before the state is sent are held in `pending`.
+    unsubscribe = subscribeToJobProgress(jobId, (progress) => {
+      if (stopped) return;
+      if (!ready) {
+        pending.push(progress);
+        return;
+      }
+      pushProgress(progress);
     });
 
     // Heartbeat
-    const heartbeat = setInterval(() => {
+    heartbeat = setInterval(() => {
       res.write(': heartbeat\n\n');
     }, 30_000);
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-    });
+    req.on('close', stop);
+
+    sendStatus();
+    ready = true;
+    for (const progress of pending.splice(0)) {
+      pushProgress(progress);
+      if (res.writableEnded) break;
+    }
   }),
 );
 
@@ -249,12 +284,18 @@ mediaRouter.post(
       throw new HttpError('Cannot cancel completed job', 400, 'invalid_state');
     }
 
-    // Note: actual cancellation would require the jobProcessor to support it
-    // For now, just mark as failed
-    const { failMediaJob } = await import('../lib/mediaJobs.js');
-    await failMediaJob(jobId, 'Cancelled by user');
+    // Stop the running job first, then mark it failed. The processor checks
+    // the abort signal, and its late writes are skipped for a failed job.
+    const aborted = abortJob(jobId);
+    const marked = await updateMediaJobProgress(jobId, {
+      stage: 'failed',
+      progress: 0,
+      message: 'Cancelled',
+      error: 'Cancelled by user',
+    });
 
-    res.json({ success: true });
+    // The processor may mark the job failed first, so `aborted` also counts.
+    res.json({ success: aborted || marked });
   }),
 );
 
