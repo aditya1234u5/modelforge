@@ -1,5 +1,7 @@
 # ModelForge — AI Text-to-CAD Studio
 
+**[▶ Try the live demo](https://aditya1234u5.github.io/modelforge/)**: templates, sliders and exports in your browser. AI generation needs a local setup.
+
 Describe a part in plain English (or drop in a reference photo), get **real parametric OpenSCAD** back, compiled to geometry in the browser by OpenSCAD's WebAssembly build. Every dimension in the generated model is exposed as a slider: moving it rewrites the source and recompiles locally, with no further AI request.
 
 ![stack](https://img.shields.io/badge/React%2019-TypeScript-3178c6) ![CAD](https://img.shields.io/badge/OpenSCAD-Manifold%20WASM-ff6b35)
@@ -361,8 +363,6 @@ Not verified: generation against a live LLM (no key available here), Supabase si
 - Parameter comments create controls: `// [min:step:max]` slider, `// [a, b]` dropdown, `true`/`false` checkbox, `/* [Group] */` section.
 - `npm run eval` runs 10 test prompts and reports how many compile on the first try.
 
-## Live demo
-
-https://aditya1234u5.github.io/modelforge/ (templates, sliders and exports only; AI generation needs a local setup).
+## Updating the live demo
 
 To rebuild it: `VITE_DEMO=true npx vite build --base=/modelforge/`, then publish `dist/` to the `gh-pages` branch.
