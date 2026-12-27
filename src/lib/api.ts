@@ -64,6 +64,48 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+/**
+ * Reads a server-sent event stream with fetch, because EventSource cannot send
+ * the Authorization header. Resolves when the server closes the stream.
+ */
+export async function streamEvents(
+  path: string,
+  onData: (data: string) => void,
+  signal: AbortSignal,
+  onOpen?: () => void,
+): Promise<void> {
+  const headers = new Headers({ Accept: 'text/event-stream' });
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+
+  const response = await fetch(`/api${path}`, { headers, signal });
+  if (!response.ok || !response.body) {
+    throw new ApiError(`Request failed (${response.status}).`, response.status);
+  }
+  onOpen?.();
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+
+    // Events end with a blank line. Keep any unfinished one for the next chunk.
+    const events = buffer.split('\n\n');
+    buffer = events.pop() ?? '';
+    for (const event of events) {
+      const data = event
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trimStart())
+        .join('\n');
+      if (data) onData(data);
+    }
+  }
+}
+
 export const api = {
   health: () => request<ServerHealth>('/health'),
 

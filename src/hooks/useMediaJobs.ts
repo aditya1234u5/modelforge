@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, streamEvents } from '@/lib/api';
 import type { MediaJob, MediaJobProgress, MediaModelsResponse, ImageGenerationOptions, QualityTier, AspectRatioOption } from '@/types';
 
 interface UseMediaJobsOptions {
@@ -93,7 +93,6 @@ export function useGenerateImageSync() {
 export function useJobProgress(jobId: string | null) {
   const [progress, setProgress] = useState<MediaJobProgress | null>(null);
   const [connected, setConnected] = useState(false);
-  const eventSourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     if (!jobId) {
@@ -103,36 +102,47 @@ export function useJobProgress(jobId: string | null) {
 
     setProgress({ stage: 'queued', progress: 0 });
 
-    const es = new EventSource(`${import.meta.env.VITE_API_URL || ''}/api/media/jobs/${jobId}/progress`, {
-      withCredentials: true,
-    });
-    eventSourceRef.current = es;
+    const controller = new AbortController();
+    let finished = false;
 
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
-
-    es.addEventListener('progress', (event) => {
+    const handle = (raw: string) => {
       try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'progress') {
-          setProgress(data);
-        } else if (data.type === 'status') {
-          setProgress({
-            stage: data.status,
-            progress: data.progress,
-            message: data.message,
-            resultUrls: data.resultUrls,
-            error: data.error,
-          });
-        }
+        const data = JSON.parse(raw);
+        const next: MediaJobProgress =
+          data.type === 'status'
+            ? {
+                stage: data.status,
+                progress: data.progress,
+                message: data.message,
+                resultUrls: data.resultUrls,
+                error: data.error,
+              }
+            : data;
+        finished = next.stage === 'complete' || next.stage === 'failed';
+        setProgress(next);
       } catch {
         // Ignore parse errors
       }
-    });
+    };
+
+    // Reconnect if the connection drops before the job finishes.
+    const listen = async () => {
+      for (let attempt = 0; attempt < 5 && !finished && !controller.signal.aborted; attempt += 1) {
+        try {
+          await streamEvents(`/media/jobs/${jobId}/progress`, handle, controller.signal, () => setConnected(true));
+        } catch {
+          // Retried below
+        }
+        setConnected(false);
+        if (!finished && !controller.signal.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      }
+    };
+    void listen();
 
     return () => {
-      es.close();
-      eventSourceRef.current = null;
+      controller.abort();
       setConnected(false);
     };
   }, [jobId]);
