@@ -6,7 +6,6 @@ import { ImageGeneratorDialog } from '@/components/ai/ImageGeneratorDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { Topbar } from '@/components/layout/Topbar';
-import { PromptDock } from '@/components/panels/PromptDock';
 import { RightPanel, type InspectorTab } from '@/components/panels/RightPanel';
 import { ProjectsDialog } from '@/components/projects/ProjectsDialog';
 import { TemplatesDialog } from '@/components/projects/TemplatesDialog';
@@ -18,6 +17,8 @@ import { useCadCompiler } from '@/hooks/useCadCompiler';
 import { useProjectList } from '@/hooks/useProjectList';
 import { api } from '@/lib/api';
 import { refineModel } from '@/lib/refine';
+import { StartScreen } from '@/components/start/StartScreen';
+import { ChatPanel, type ChatMessage } from '@/components/panels/ChatPanel';
 import { DEMO, DEMO_MESSAGE } from '@/lib/demo';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { downloadBytes, downloadText, safeFileName } from '@/lib/download';
@@ -26,7 +27,6 @@ import { TEMPLATES, type CadTemplate } from '@/lib/templates';
 import { captureViewport } from '@/lib/thumbnail';
 import { extractImportFilenames } from '@/lib/libraries';
 import { cn } from '@/lib/utils';
-import { PROMPT_TEMPLATES } from '@/lib/promptLibrary';
 import type {
   CadParameter,
   ExportFormat,
@@ -35,15 +35,6 @@ import type {
   ProjectVersion,
   ViewSettings,
 } from '@/types';
-
-// Build example prompts from the template library
-const EXAMPLE_PROMPTS = PROMPT_TEMPLATES.slice(0, 8).map(t => {
-  let prompt = t.prompt;
-  t.parameters.forEach(p => {
-    prompt = prompt.replace(new RegExp(`\\{${p.name}\\}`, 'g'), p.example);
-  });
-  return prompt;
-});
 
 const DEFAULT_SETTINGS: ViewSettings = {
   viewMode: 'perspective',
@@ -68,7 +59,7 @@ function Workspace() {
   const { state: compiler, compile, reset: resetCompiler } = useCadCompiler();
 
   const [code, setCode] = useState(INITIAL_TEMPLATE.code);
-  const [prompt, setPrompt] = useState(INITIAL_TEMPLATE.prompt);
+  const [prompt, setPrompt] = useState('');
   const [modelName, setModelName] = useState(INITIAL_TEMPLATE.name);
   const [summary, setSummary] = useState(INITIAL_TEMPLATE.description);
   const [projectName, setProjectName] = useState(INITIAL_TEMPLATE.name);
@@ -103,6 +94,15 @@ function Workspace() {
     }
     setImageGenOpen(true);
   }, [auth.user]);
+
+  // Opening screen first; the editor appears once there is a model.
+  const [started, setStarted] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [stage, setStage] = useState<string | null>(null);
+  const openEditor = useCallback(() => {
+    setStarted(true);
+    setSidebarCollapsed(true);
+  }, []);
 
   // Undo/Redo history
   const [history, setHistory] = useState<string[]>([INITIAL_TEMPLATE.code]);
@@ -206,6 +206,7 @@ function Workspace() {
 
   const applyGenerated = useCallback(
     (result: GenerateResult) => {
+      openEditor();
       setCodeWithHistory(result.code);
       setModelName(result.name);
       setSummary(result.summary);
@@ -219,30 +220,41 @@ function Workspace() {
         toast({ title: 'Model generated', description: result.summary || result.name, tone: 'success' });
       }
     },
-    [projectId, toast, setCodeWithHistory],
+    [openEditor, projectId, toast, setCodeWithHistory],
   );
 
-  const generate = useCallback(async () => {
-    const trimmed = prompt.trim();
+  const generate = useCallback(async (followUp?: string) => {
+    const trimmed = (followUp ?? prompt).trim();
     if (!trimmed || generating) return;
     if (!auth.user) {
       setAuthOpen(true);
       return;
     }
+    // From the opening screen this is a new model, not an edit of the one behind it.
+    const current = started && code.trim() ? code : undefined;
     setGenerating(true);
     setGenerateError(null);
+    setStage(null);
+    setMessages((list) => [...(started ? list : []), { role: 'you', text: trimmed }]);
     try {
-      const result = await api.generate(trimmed, code.trim() ? code : undefined);
-      const refined = await refineModel(result, trimmed, (stage) => toast({ title: stage }));
+      const result = await api.generate(trimmed, current);
+      const refined = await refineModel(result, trimmed, setStage);
+      if (!started) {
+        setProjectId(null);
+        setVersions([]);
+      }
       applyGenerated(refined);
+      const reply = [refined.summary || refined.name, ...refined.notes].join('\n');
+      setMessages((list) => [...list, { role: 'forge', text: reply }]);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Generation failed.';
       setGenerateError(message);
-      toast({ title: 'Generation failed', description: message, tone: 'error' });
+      setMessages((list) => [...list, { role: 'error', text: message }]);
     } finally {
       setGenerating(false);
+      setStage(null);
     }
-  }, [applyGenerated, auth.user, code, generating, prompt, toast]);
+  }, [applyGenerated, auth.user, code, generating, prompt, started]);
 
   const handleFixError = useCallback(async (error: string) => {
     if (!auth.user) {
@@ -350,6 +362,8 @@ function Workspace() {
 
   const newProject = useCallback(() => {
     lastCompiled.current = '';
+    setStarted(false);
+    setMessages([]);
     setCode('');
     setPrompt('');
     setModelName('Untitled model');
@@ -363,8 +377,7 @@ function Workspace() {
     setTab('parameters');
     setMobileNavOpen(false);
     resetCompiler();
-    toast({ title: 'New project', description: 'Describe a part below to generate geometry.' });
-  }, [resetCompiler, toast]);
+      }, [resetCompiler, toast]);
 
   const openProject = useCallback(
     async (id: string) => {
@@ -373,6 +386,8 @@ function Workspace() {
       try {
         const detail = await api.getProject(id);
         const project = detail.project;
+        openEditor();
+        setMessages([]);
         setCode(project.code);
         setPrompt(project.prompt);
         setProjectName(project.name);
@@ -392,7 +407,7 @@ function Workspace() {
         });
       }
     },
-    [toast],
+    [openEditor, toast],
   );
 
   const renameProject = useCallback(
@@ -528,6 +543,8 @@ function Workspace() {
   const applyTemplate = useCallback(
     (template: CadTemplate) => {
       lastCompiled.current = '';
+      openEditor();
+      setMessages([]);
       setCodeWithHistory(template.code);
       setPrompt(template.prompt);
       setModelName(template.name);
@@ -542,7 +559,7 @@ function Workspace() {
       setSettings((current) => ({ ...current, resetToken: current.resetToken + 1 }));
       toast({ title: 'Template loaded', description: `${template.name} · all dimensions are parametric` });
     },
-    [toast, setCodeWithHistory],
+    [openEditor, toast, setCodeWithHistory],
   );
 
   /* ---------------------------------------------------------- shortcuts */
@@ -598,7 +615,8 @@ function Workspace() {
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-background">
+    <div className="relative h-full w-full overflow-hidden bg-background">
+      <div className={cn('flex h-full w-full', !started && 'invisible')}>
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -663,8 +681,16 @@ function Workspace() {
           </div>
         )}
 
-        <div className="relative flex min-h-0 flex-1">
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
+          <ChatPanel
+            messages={messages}
+            busy={generating}
+            stage={stage}
+            onSend={(text) => void generate(text)}
+            onImage={() => (auth.user ? setImageOpen(true) : setAuthOpen(true))}
+            onImageGenerator={openImageGenerator}
+          />
+          <main className="order-1 flex min-h-0 min-w-0 flex-1 flex-col lg:order-2">
             <ViewportPanel
               settings={settings}
               onSettingsChange={handleSettingsChange}
@@ -678,32 +704,11 @@ function Workspace() {
               onFixError={handleFixError}
             />
 
-            <PromptDock
-              prompt={prompt}
-              onPromptChange={setPrompt}
-              onGenerate={() => void generate()}
-              generating={generating}
-              error={generateError}
-              onDismissError={() => setGenerateError(null)}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenImage={() => {
-                if (!auth.user) {
-                  setAuthOpen(true);
-                  return;
-                }
-                setImageOpen(true);
-              }}
-              onOpenImageGenerator={openImageGenerator}
-              examples={EXAMPLE_PROMPTS}
-              showExamples={!code.trim()}
-              aiConfigured={auth.health?.ai.configured ?? true}
-              onExample={setPrompt}
-            />
           </main>
 
           <div
             className={cn(
-              'absolute inset-0 z-30 w-full xl:static xl:z-auto xl:block xl:w-[384px] xl:shrink-0',
+              'order-3 absolute inset-0 z-30 w-full xl:static xl:z-auto xl:block xl:w-[384px] xl:shrink-0',
               inspectorOpen ? 'block' : 'hidden',
             )}
           >
@@ -732,6 +737,25 @@ function Workspace() {
 
         <StatusBar compiler={compiler} parameterCount={parameters.length} user={auth.user} unsaved={unsaved} />
       </div>
+      </div>
+
+      {!started && (
+        <StartScreen
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          onCreate={() => void generate()}
+          onTemplate={(id) => {
+            const template = TEMPLATES.find((item) => item.id === id);
+            if (template) applyTemplate(template);
+          }}
+          onImage={() => (auth.user ? setImageOpen(true) : setAuthOpen(true))}
+          onSkip={openEditor}
+          busy={generating}
+          stage={stage}
+          error={generateError}
+          notice={DEMO ? DEMO_MESSAGE : null}
+        />
+      )}
 
       <ProjectsDialog
         open={projectsOpen}
